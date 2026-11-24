@@ -23,9 +23,14 @@ services:
         target: /data
         bind:
           create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       frontend:
-        condition: service_started
+        condition: service_healthy
       backend:
         condition: service_healthy
 
@@ -36,8 +41,26 @@ services:
       NODE_ENV: production
       BACKEND_ORIGIN: http://backend:8000
       NEXT_PUBLIC_MOCK_API: "false"
+    security_opt:
+      - no-new-privileges:true
     networks:
       - edge
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r)=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   backend:
     image: ${BACKEND_IMAGE:?BACKEND_IMAGE digest ref required}
@@ -50,10 +73,13 @@ services:
       TRUSTPAY_ENABLE_INTERNAL_READYZ: "true"
       TRUSTPAY_EXPECTED_ALEMBIC_REVISION: ${TRUSTPAY_EXPECTED_ALEMBIC_REVISION:-0001_m1_foundations}
       TRUSTPAY_PROVIDER_MODE: ${TRUSTPAY_PROVIDER_MODE:-mock}
+      TRUSTPAY_SECRETS_DIR: /run/secrets
     secrets:
       - runtime_db_dsn
       - mandate_hmac_key
       - demo_pin
+    security_opt:
+      - no-new-privileges:true
     networks:
       - edge
       - db_internal
@@ -62,6 +88,11 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,8 +102,12 @@ services:
     profiles: ["ops"]
     restart: "no"
     command: ["alembic", "upgrade", "head"]
+    environment:
+      TRUSTPAY_MIGRATION_DSN_FILE: /run/secrets/migration_db_dsn
     secrets:
       - migration_db_dsn
+    security_opt:
+      - no-new-privileges:true
     networks:
       - db_internal
     depends_on:
@@ -101,6 +136,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 networks:
   edge:

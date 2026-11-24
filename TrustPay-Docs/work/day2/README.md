@@ -96,7 +96,7 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md) và [Staffing P
 
 | Hạng mục | Tác động nếu trễ | Người xử lý | Hành động gỡ vướng |
 |---|---|---|---|
-| **Tài khoản AWS, DNS, EIP, SSM & GHCR pull** | Chặn smoke HTTPS sớm ở M2 (26/11) và thu mic thật ở M4 (28/11) | A | Xác nhận quyền và khởi tạo tài nguyên nền ngay trong M1 (`M1-08`). |
+| **Quyền GHCR pull, image digest & mở ingress cho AWS EC2** | Stack AWS nền (`c7i-flex.large`, `trustpay.duckdns.org`) đã sẵn sàng, nhưng thiếu GHCR pull/digest và `WebIngress=enabled` sẽ chặn smoke HTTPS M2 (26/11) | A | Đã chuẩn bị xong cầu nối deploy (`Dockerfile`, `/run/secrets`, `release-images.yml`, scripts EC2); đầu M2 publish digest GHCR, khởi tạo secrets/roles trên EC2 và chạy `smoke-https.sh`. |
 | **Quota & `thinkingConfig` của `gemini-4-hydrogen`** | M0-04 từng ghi nhận timeout 15s ở STT `thinkingLevel: LOW`; cần chuẩn bị sớm để không nghẽn M4/M6 | B | Xác nhận tier/quota Google Gemini ở `M1-08`; lên lịch chạy **Live Gate §12.7.3 (LLM) & §13.5.1 (STT)** sớm nhất có thể (chậm nhất M4), giữ `gemini-3.5-flash-lite` làm mốc đối chứng. |
 | **Supply chain & loại bỏ Clerk ở Shadcn Fintech** | Nếu kéo nhầm bản clone không chính thức hoặc sót code Clerk sẽ gây lỗi build/bảo mật | B | Chỉ lấy từ `github.com/abderrahimghazali/shadcn-fintech`, kiểm `package.json`/scripts trước `pnpm install` (`M1-04`). |
 | **Ranh giới `agent` và `CONVERSATION_BUSY`** | Dễ vô tình giữ DB lock khi gọi LLM hoặc import nhầm service ghi sổ | A + B | Bật `tests/architecture/` ngay từ `M1-02` và dùng cột lease `active_turn_id` trên `conversations` ở `M1-03`. |

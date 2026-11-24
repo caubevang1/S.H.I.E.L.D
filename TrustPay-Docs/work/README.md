@@ -7,7 +7,8 @@ Thư mục này tổng hợp việc đã làm, bằng chứng, việc đang vư�
 | Ngày | Mốc theo kế hoạch | Nội dung |
 |---|---|---|
 | [Day 1 — 24/11/2026](day1/README.md) | M0 — Scope & PoC | Bộ tài liệu nền, PoC M0 đạt 6/6 và bàn giao M1. |
-| [Day 2 — 25/11/2026](day2/README.md) | M1 — Foundations | Hoàn thiện thiết kế mục 12–13, đồng bộ SSOT và checklist khởi động M1 (`M1-01`–`M1-08`). |
+| [Day 2 — 25/11/2026](day2/README.md) | M1 — Foundations | Hoàn thiện thiết kế mục 12–13, đồng bộ SSOT, triển khai & nghiệm thu 4/4 M1 (`M1-01`–`M1-08`), dựng stack AWS nền. |
+| [Day 3 — 26/11/2026](day3/README.md) | M2 — Protected transfer | Kế hoạch lát cắt dọc chuyển tiền bảo vệ trên PostgreSQL 16, FE live API, E2E và smoke HTTPS EC2 (`M2-01`–`M2-06`). |
 
 Mốc trong bảng là kế hoạch, không phải trạng thái nghiệm thu. Đối chiếu [Master Timeline](../14.%20Master%20timelines.md) và [Resource & Staffing Plan](../15.%20Resource%20%26%20Staffing%20Plan.md) khi chuyển mốc hoặc đổi người phụ trách.
 

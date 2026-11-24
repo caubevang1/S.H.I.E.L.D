@@ -1,0 +1,124 @@
+name: Release Images (GHCR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Push linux/amd64 images to GHCR private (false = dry-run verify only)"
+        type: boolean
+        required: true
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-publish:
+    name: Build, Verify Isolation & Publish GHCR Images
+    runs-on: ubuntu-latest
+    env:
+      SHOULD_PUSH: ${{ github.event_name == 'push' || inputs.publish == true }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run isolation & repository hygiene gate
+        run: |
+          set -euo pipefail
+          test -f TrustPay-Frontend/THIRD_PARTY_NOTICES.md
+          test ! -f .env
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo ".env must never be tracked by git" >&2
+            exit 1
+          fi
+          ! grep -rnE "TrustPay-Arena|shield_off|SHIELD_OFF|/arena/runs" \
+            TrustPay-Backend/app \
+            TrustPay-Backend/Dockerfile \
+            TrustPay-Infrastructure/compose.demo.yml \
+            TrustPay-Frontend/src
+
+      - name: Normalize lowercase GHCR owner and tags
+        id: meta
+        run: |
+          OWNER_LC="${GITHUB_REPOSITORY_OWNER,,}"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          echo "owner=${OWNER_LC}" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "backend_repo=ghcr.io/${OWNER_LC}/trustpay-backend" >> "$GITHUB_OUTPUT"
+          echo "frontend_repo=ghcr.io/${OWNER_LC}/trustpay-frontend" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: env.SHOULD_PUSH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build backend image (linux/amd64)
+        id: build_backend
+        uses: docker/build-push-action@v6
+        with:
+          context: TrustPay-Backend
+          file: TrustPay-Backend/Dockerfile
+          platforms: linux/amd64
+          push: ${{ env.SHOULD_PUSH == 'true' }}
+          load: ${{ env.SHOULD_PUSH != 'true' }}
+          tags: |
+            ${{ steps.meta.outputs.backend_repo }}:${{ steps.meta.outputs.sha_tag }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Verify loaded backend image (dry-run)
+        if: env.SHOULD_PUSH != 'true'
+        run: |
+          set -euo pipefail
+          IMAGE="${{ steps.meta.outputs.backend_repo }}:${{ steps.meta.outputs.sha_tag }}"
+          UID_ACTUAL="$(docker run --rm --entrypoint sh "$IMAGE" -c 'id -u')"
+          test "$UID_ACTUAL" = "10001"
+          docker run --rm --entrypoint sh "$IMAGE" -c 'ffprobe -version >/dev/null && test ! -d /app/poc && test ! -d /app/tests'
+
+      - name: Build frontend image (linux/amd64)
+        id: build_frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: TrustPay-Frontend
+          file: TrustPay-Frontend/Dockerfile
+          platforms: linux/amd64
+          push: ${{ env.SHOULD_PUSH == 'true' }}
+          load: ${{ env.SHOULD_PUSH != 'true' }}
+          tags: |
+            ${{ steps.meta.outputs.frontend_repo }}:${{ steps.meta.outputs.sha_tag }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Verify loaded frontend image (dry-run)
+        if: env.SHOULD_PUSH != 'true'
+        run: |
+          set -euo pipefail
+          IMAGE="${{ steps.meta.outputs.frontend_repo }}:${{ steps.meta.outputs.sha_tag }}"
+          UID_ACTUAL="$(docker run --rm --entrypoint sh "$IMAGE" -c 'id -u')"
+          test "$UID_ACTUAL" = "10001"
+          docker run --rm --entrypoint sh "$IMAGE" -c 'test -f /app/server.js && test -f /app/THIRD_PARTY_NOTICES.md'
+
+      - name: Publish immutable digest summary
+        run: |
+          {
+            echo "### TrustPay Release Images (${{ steps.meta.outputs.sha_tag }})"
+            if [ "${{ env.SHOULD_PUSH }}" = "true" ]; then
+              echo "- Published to GHCR private (`linux/amd64`). Pin these exact digests in \`release.env\`:"
+              echo '```dotenv'
+              echo "BACKEND_IMAGE=${{ steps.meta.outputs.backend_repo }}@${{ steps.build_backend.outputs.digest }}"
+              echo "FRONTEND_IMAGE=${{ steps.meta.outputs.frontend_repo }}@${{ steps.build_frontend.outputs.digest }}"
+              echo '```'
+            else
+              echo "- Dry-run verification passed (\`publish=false\`). Re-run with \`publish=true\` to push to GHCR and obtain `@sha256:\` digests."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

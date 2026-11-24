@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import os
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from app.core.config import resolve_migration_url
 from app.core.database import Base
 
 # Import models so Base.metadata is populated when autogenerate is used.
@@ -22,12 +22,7 @@ target_metadata = Base.metadata
 
 
 def _get_migration_url() -> str:
-    return (
-        os.environ.get("MIGRATION_DATABASE_URL")
-        or os.environ.get("TRUSTPAY_MIGRATION_DATABASE_URL")
-        or config.get_main_option("sqlalchemy.url")
-        or ""
-    )
+    return resolve_migration_url(fallback_url=config.get_main_option("sqlalchemy.url") or "")
 
 
 def run_migrations_offline() -> None:

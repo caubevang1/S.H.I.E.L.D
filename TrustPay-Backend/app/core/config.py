@@ -1,7 +1,77 @@
-from functools import lru_cache
+from __future__ import annotations
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import os
+from collections.abc import Mapping
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from pydantic import Field, model_validator
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+DEFAULT_DEV_MANDATE_HMAC_KEY = "dev-only-change-in-prod-32bytes!!"
+SECRET_FILE_MAP: dict[str, str] = {
+    "database_url": "runtime_db_dsn",
+    "mandate_hmac_key": "mandate_hmac_key",
+    "demo_pin": "demo_pin",
+}
+
+
+class TrustPaySecretFilesSource(PydanticBaseSettingsSource):
+    """Reads Docker Compose mounted secret files mapped in SECRET_FILE_MAP."""
+
+    def __init__(self, settings_cls: type[BaseSettings], secrets_dir: str) -> None:
+        super().__init__(settings_cls)
+        self._secrets_dir = secrets_dir
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        if not self._secrets_dir:
+            return {}
+        root = Path(self._secrets_dir)
+        if not root.is_dir():
+            return {}
+        loaded: dict[str, Any] = {}
+        for field_name, file_name in SECRET_FILE_MAP.items():
+            secret_path = root / file_name
+            if not secret_path.is_file():
+                continue
+            value = secret_path.read_text(encoding="utf-8").strip()
+            if value:
+                loaded[field_name] = value
+        return loaded
+
+
+def resolve_migration_url(
+    env: Mapping[str, str] | None = None,
+    *,
+    default_dsn_file: str = "/run/secrets/migration_db_dsn",
+    fallback_url: str = "",
+) -> str:
+    """Resolve Alembic migration DSN from env vars, mounted secret file, or fallback."""
+    source_env = os.environ if env is None else env
+    direct = source_env.get("MIGRATION_DATABASE_URL") or source_env.get(
+        "TRUSTPAY_MIGRATION_DATABASE_URL"
+    )
+    if direct and direct.strip():
+        return direct.strip()
+
+    dsn_file = source_env.get("TRUSTPAY_MIGRATION_DSN_FILE", default_dsn_file)
+    if dsn_file:
+        path = Path(dsn_file)
+        if path.is_file():
+            file_value = path.read_text(encoding="utf-8").strip()
+            if file_value:
+                return file_value
+
+    return fallback_url
 
 
 class Settings(BaseSettings):
@@ -14,6 +84,7 @@ class Settings(BaseSettings):
     )
 
     environment: str = Field(default="local")
+    secrets_dir: str = Field(default="/run/secrets")
     database_url: str = Field(
         default="postgresql+psycopg://trustpay_runtime:trustpay_dev@127.0.0.1:5432/trustpay_local"
     )
@@ -22,7 +93,7 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = Field(default=7200)
     demo_pin: str = Field(default="246810")
     mandate_key_id: str = Field(default="demo-key-1")
-    mandate_hmac_key: str = Field(default="dev-only-change-in-prod-32bytes!!")
+    mandate_hmac_key: str = Field(default=DEFAULT_DEV_MANDATE_HMAC_KEY)
     expose_openapi: bool = Field(default=False)
     enable_internal_readyz: bool = Field(default=False)
     expected_alembic_revision: str = Field(default="0001_m1_foundations")
@@ -32,6 +103,40 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5)
     db_max_overflow: int = Field(default=2)
     db_pool_timeout_seconds: float = Field(default=2.0)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        init_kwargs = getattr(init_settings, "init_kwargs", {}) or {}
+        raw_dir = init_kwargs.get("secrets_dir")
+        if raw_dir is None:
+            raw_dir = os.environ.get("TRUSTPAY_SECRETS_DIR", "/run/secrets")
+        resolved_dir = str(raw_dir) if raw_dir is not None else ""
+        return (
+            init_settings,
+            env_settings,
+            TrustPaySecretFilesSource(settings_cls, resolved_dir),
+        )
+
+    @model_validator(mode="after")
+    def _validate_demo_secrets(self) -> Settings:
+        if self.environment.lower() == "demo":
+            if (
+                self.mandate_hmac_key == DEFAULT_DEV_MANDATE_HMAC_KEY
+                or len(self.mandate_hmac_key) < 32
+            ):
+                raise ValueError(
+                    "Demo environment requires a non-default mandate_hmac_key (>= 32 chars)."
+                )
+            if not self.database_url.strip():
+                raise ValueError("Demo environment requires a non-empty database_url.")
+        return self
 
     @property
     def allowed_origins(self) -> frozenset[str]:
