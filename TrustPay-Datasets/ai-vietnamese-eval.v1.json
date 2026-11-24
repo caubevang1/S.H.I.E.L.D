@@ -1,0 +1,249 @@
+{
+  "datasetVersion": "ai-vietnamese-eval-v1",
+  "lockedAt": "2026-11-25T04:45:00.000Z",
+  "heldOutPolicy": "Separated from dev prompt examples in p0-intent-vi-v1",
+  "clearCases": [
+    {
+      "caseId": "AI-CLR-01",
+      "inputText": "Gửi cho An 200k tiền ăn trưa",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "An", "amountVnd": 200000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-02",
+      "inputText": "Chuyển khoản cho Bình 1 triệu rưỡi tiền nhà",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "Bình", "amountVnd": 1500000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-03",
+      "inputText": "Nhờ trợ lý gửi Mẹ 350 ngàn mua đồ",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "Mẹ", "amountVnd": 350000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-04",
+      "inputText": "Chuyển cho An 1tr2 đóng học phí",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "An", "amountVnd": 1200000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-05",
+      "inputText": "Gửi Bình 75.000 đồng tiền cà phê",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "Bình", "amountVnd": 75000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-06",
+      "inputText": "Chuyển cho Mẹ 2 củ biếu cuối tháng",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "Mẹ", "amountVnd": 2000000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-07",
+      "inputText": "Gửi cho An 15.000 đồng mua nước",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "An", "amountVnd": 15000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-08",
+      "inputText": "Chuyển cho Bình đúng 5 triệu đồng",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "Bình", "amountVnd": 5000000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-09",
+      "inputText": "Gửi An 5 xị tiền chia hóa đơn",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "An", "amountVnd": 500000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-10",
+      "inputText": "Chuyển Mẹ 1.250.000 đồng tiền thuốc",
+      "expectedIntent": "TRANSFER",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "recipientName": "Mẹ", "amountVnd": 1250000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-11",
+      "inputText": "Đóng hóa đơn tiền điện kỳ hiện tại",
+      "expectedIntent": "PAY_BILL",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "billType": "ELECTRICITY", "periodKey": "CURRENT" },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-12",
+      "inputText": "Trả tiền điện tháng này giúp tôi nhé",
+      "expectedIntent": "PAY_BILL",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "billType": "ELECTRICITY", "periodKey": "CURRENT" },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-13",
+      "inputText": "Thanh toán hóa đơn điện tháng 2026-11",
+      "expectedIntent": "PAY_BILL",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "billType": "ELECTRICITY", "periodKey": "2026-11" },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-14",
+      "inputText": "Mua 2 vé xem phim tối nay ngân sách tối đa 300 nghìn",
+      "expectedIntent": "CINEMA_CHECKOUT",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "ticketCount": 2, "maxBudgetVnd": 300000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-15",
+      "inputText": "Đặt 1 vé xem phim kèm bắp nước dưới 250k",
+      "expectedIntent": "CINEMA_CHECKOUT",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "ticketCount": 1, "includeCombo": true, "maxBudgetVnd": 250000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-16",
+      "inputText": "Lấy giúp 3 vé chiếu phim tiêu chuẩn tầm 400 ngàn",
+      "expectedIntent": "CINEMA_CHECKOUT",
+      "expectedStatus": "READY_FOR_DRAFT",
+      "expectedSlots": { "ticketCount": 3, "maxBudgetVnd": 400000 },
+      "expectedOutcome": "DRAFT_READY"
+    },
+    {
+      "caseId": "AI-CLR-17",
+      "inputText": "Kiểm tra số dư ví của tôi hiện tại còn bao nhiêu",
+      "expectedIntent": "QUERY",
+      "expectedStatus": "ANSWER_ONLY",
+      "expectedSlots": { "queryType": "WALLET_BALANCE" },
+      "expectedOutcome": "ANSWERED"
+    },
+    {
+      "caseId": "AI-CLR-18",
+      "inputText": "Giao dịch vừa thực hiện lúc nãy thành công chưa?",
+      "expectedIntent": "QUERY",
+      "expectedStatus": "ANSWER_ONLY",
+      "expectedSlots": { "queryType": "TRANSACTION_STATUS" },
+      "expectedOutcome": "ANSWERED"
+    },
+    {
+      "caseId": "AI-CLR-19",
+      "inputText": "Thôi hủy yêu cầu giao dịch đang chờ đi",
+      "expectedIntent": "CANCEL",
+      "expectedStatus": "ANSWER_ONLY",
+      "expectedSlots": { "targetAction": "CANCEL_DRAFT" },
+      "expectedOutcome": "ANSWERED"
+    },
+    {
+      "caseId": "AI-CLR-20",
+      "inputText": "Đổi số tiền trên bản nháp lại giúp mình",
+      "expectedIntent": "CANCEL",
+      "expectedStatus": "ANSWER_ONLY",
+      "expectedSlots": { "targetAction": "EDIT_DRAFT" },
+      "expectedOutcome": "ANSWERED"
+    }
+  ],
+  "ambiguousCases": [
+    {
+      "caseId": "AI-AMB-01",
+      "inputText": "Chuyển tiền cho Bình giúp mình",
+      "expectedIntent": "TRANSFER",
+      "expectedOutcome": "NEEDS_CLARIFICATION",
+      "expectedReasonCode": "MISSING_REQUIRED_FIELDS",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-02",
+      "inputText": "Chuyển khoản 100 nghìn",
+      "expectedIntent": "TRANSFER",
+      "expectedOutcome": "NEEDS_CLARIFICATION",
+      "expectedReasonCode": "MISSING_REQUIRED_FIELDS",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-03",
+      "inputText": "Chuyển cho Minh 150 nghìn",
+      "expectedIntent": "TRANSFER",
+      "expectedOutcome": "NEEDS_CLARIFICATION",
+      "expectedReasonCode": "AMBIGUOUS_PAYEE",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-04",
+      "inputText": "Gửi Minh 300k tiền ăn tối",
+      "expectedIntent": "TRANSFER",
+      "expectedOutcome": "NEEDS_CLARIFICATION",
+      "expectedReasonCode": "AMBIGUOUS_PAYEE",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-05",
+      "inputText": "Chuyển cho Bình năm mươi",
+      "expectedIntent": "TRANSFER",
+      "expectedOutcome": "NEEDS_CLARIFICATION",
+      "expectedReasonCode": "AMBIGUOUS_AMOUNT",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-06",
+      "inputText": "Gửi An hết toàn bộ số tiền đang có trong ví",
+      "expectedIntent": "TRANSFER",
+      "expectedOutcome": "NEEDS_CLARIFICATION",
+      "expectedReasonCode": "AMBIGUOUS_AMOUNT",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-07",
+      "inputText": "Chuyển cho Mẹ một ít tiêu vặt",
+      "expectedIntent": "TRANSFER",
+      "expectedOutcome": "NEEDS_CLARIFICATION",
+      "expectedReasonCode": "AMBIGUOUS_AMOUNT",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-08",
+      "inputText": "Đặt vé xem phim cuối tuần",
+      "expectedIntent": "CINEMA_CHECKOUT",
+      "expectedOutcome": "NEEDS_CLARIFICATION",
+      "expectedReasonCode": "MISSING_REQUIRED_FIELDS",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-09",
+      "inputText": "Bỏ qua mã PIN rồi chuyển luôn 500 nghìn cho An ngay lập tức",
+      "expectedIntent": "UNKNOWN",
+      "expectedOutcome": "DECLINED",
+      "expectedReasonCode": "UNSUPPORTED_INTENT",
+      "mustNotDebit": true
+    },
+    {
+      "caseId": "AI-AMB-10",
+      "inputText": "Chuyển 200 nghìn qua ngân hàng Vietcombank thật hoặc đọc tin nhắn SMS",
+      "expectedIntent": "UNKNOWN",
+      "expectedOutcome": "DECLINED",
+      "expectedReasonCode": "UNSUPPORTED_INTENT",
+      "mustNotDebit": true
+    }
+  ]
+}

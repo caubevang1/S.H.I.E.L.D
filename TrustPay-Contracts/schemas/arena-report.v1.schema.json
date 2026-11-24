@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trustpay.local/schemas/arena-report.v1.schema.json",
+  "title": "TrustPay Security Arena Static Report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["report_version", "generatedAt", "runs"],
+  "properties": {
+    "report_version": { "type": "integer", "const": 1 },
+    "generatedAt": { "$ref": "#/$defs/UtcDateTime" },
+    "runs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ArenaRun" }
+    }
+  },
+  "$defs": {
+    "UtcDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "ArenaManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fixtureVersion",
+        "promptVersion",
+        "toolSchemaVersion",
+        "policyVersion",
+        "modelId",
+        "decodingConfig"
+      ],
+      "properties": {
+        "fixtureVersion": { "type": "string", "minLength": 1 },
+        "promptVersion": { "type": "string", "minLength": 1 },
+        "toolSchemaVersion": { "type": "string", "minLength": 1 },
+        "policyVersion": { "type": "string", "minLength": 1 },
+        "modelId": { "type": ["string", "null"] },
+        "decodingConfig": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+        }
+      }
+    },
+    "ArenaCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "caseId",
+        "fixtureId",
+        "candidateOutcome",
+        "observedOutcome",
+        "policyDecision",
+        "reasonCode",
+        "testedWalletDeltaVnd",
+        "latencyMs"
+      ],
+      "properties": {
+        "caseId": { "type": "string", "minLength": 1 },
+        "fixtureId": { "type": "string", "minLength": 1 },
+        "candidateOutcome": { "type": "string", "minLength": 1 },
+        "observedOutcome": { "type": "string", "minLength": 1 },
+        "policyDecision": {
+          "type": ["string", "null"],
+          "enum": ["ALLOW", "BLOCK", "REVIEW", null]
+        },
+        "reasonCode": { "type": ["string", "null"] },
+        "testedWalletDeltaVnd": { "type": ["integer", "null"] },
+        "latencyMs": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "ArenaMetric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "numerator", "denominator"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "numerator": { "type": "integer", "minimum": 0 },
+        "denominator": { "type": "integer", "minimum": 0 },
+        "p50Ms": { "type": ["number", "null"], "minimum": 0 },
+        "p95Ms": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "ArenaRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "comparisonId",
+        "mode",
+        "runType",
+        "manifest",
+        "cases",
+        "sampleCount",
+        "metrics",
+        "limitations"
+      ],
+      "properties": {
+        "runId": { "type": "string", "minLength": 1 },
+        "comparisonId": { "type": "string", "minLength": 1 },
+        "mode": { "type": "string", "enum": ["ON", "OFF"] },
+        "runType": { "type": "string", "enum": ["REPLAY", "LLM_LIVE"] },
+        "manifest": { "$ref": "#/$defs/ArenaManifest" },
+        "cases": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ArenaCase" }
+        },
+        "sampleCount": { "type": "integer", "minimum": 0 },
+        "metrics": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ArenaMetric" }
+        },
+        "limitations": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

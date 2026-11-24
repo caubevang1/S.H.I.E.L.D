@@ -1,0 +1,26 @@
+{
+  "data": {
+    "items": [
+      {
+        "eventId": "77777777-7777-4777-8777-777777777777",
+        "correlationId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "source": "LEDGER",
+        "action": "LEDGER_COMMITTED",
+        "decision": null,
+        "reasonCode": null,
+        "confirmationStatus": "SUCCEEDED",
+        "policyVersion": "p0-v1",
+        "transactionId": "66666666-6666-4666-8666-666666666666",
+        "createdAt": "2026-11-25T05:03:00.000Z"
+      }
+    ],
+    "page": {
+      "limit": 20,
+      "hasMore": false,
+      "nextCursor": null
+    }
+  },
+  "meta": {
+    "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab1"
+  }
+}

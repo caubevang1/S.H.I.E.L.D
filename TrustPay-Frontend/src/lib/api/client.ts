@@ -1,0 +1,311 @@
+import { TrustPayApiError, mapReasonToVietnamese } from "@/lib/api/errors";
+import { mockApiDispatch } from "@/lib/api/mock-contract";
+import type {
+  ApiEnvelope,
+  ApiErrorEnvelope,
+  ConfirmationResult,
+  ContactOption,
+  CursorPage,
+  DemoSessionData,
+  DraftData,
+  Operation,
+  ReceiptDto,
+  SecurityEventItem,
+  TransactionSummaryItem,
+  TurnRequest,
+  TurnResponseData,
+  WalletData,
+} from "@/lib/api/types";
+
+export type RequestDeadlineKind = "read" | "confirm" | "chat" | "voice";
+
+const DEADLINE_MS: Record<RequestDeadlineKind, number> = {
+  read: 5_000,
+  confirm: 8_000,
+  chat: 35_000,
+  voice: 15_000,
+};
+
+const IS_DEV_MOCK_MODE = process.env.NEXT_PUBLIC_MOCK_API === "true";
+
+async function requestJson<T>(
+  path: string,
+  options: {
+    method: "GET" | "POST" | "PATCH";
+    deadlineKind: RequestDeadlineKind;
+    body?: unknown;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    onAuthRequired?: () => void;
+  }
+): Promise<T> {
+  if (IS_DEV_MOCK_MODE) {
+    return mockApiDispatch<T>(options.method, path, options.body, options.headers);
+  }
+
+  const isMutation = options.method !== "GET";
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(options.headers ?? {}),
+  };
+  if (isMutation) {
+    headers["X-TrustPay-Request"] = "web";
+  }
+  let bodyInit: BodyInit | undefined;
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    bodyInit = JSON.stringify(options.body);
+  }
+
+  const timeoutSignal = AbortSignal.timeout(DEADLINE_MS[options.deadlineKind]);
+  const combinedSignal = options.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
+
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: options.method,
+      credentials: "same-origin",
+      headers,
+      body: bodyInit,
+      signal: combinedSignal,
+    });
+  } catch {
+    throw new TrustPayApiError({
+      status: 0,
+      code: "NETWORK_OR_TIMEOUT",
+      message: "Không thể kết nối tới máy chủ hoặc quá thời gian chờ.",
+      isNetworkOrTimeout: true,
+    });
+  }
+
+  const requestId = response.headers.get("X-Request-Id");
+  const retryHeader = response.headers.get("Retry-After");
+  const retryAfter = retryHeader ? Number.parseInt(retryHeader, 10) : null;
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new TrustPayApiError({
+      status: response.status,
+      code: "INVALID_GATEWAY_RESPONSE",
+      message: "Phản hồi từ máy chủ không đọc được.",
+      requestId,
+      isNetworkOrTimeout: true,
+    });
+  }
+
+  if (!response.ok) {
+    const errEnv = payload as ApiErrorEnvelope;
+    const code = errEnv?.error?.code ?? "INTERNAL_ERROR";
+    if (response.status === 401 && options.onAuthRequired) {
+      options.onAuthRequired();
+    }
+    throw new TrustPayApiError({
+      status: response.status,
+      code,
+      message: mapReasonToVietnamese(code, errEnv?.error?.message),
+      requestId: errEnv?.meta?.requestId ?? requestId,
+      retryAfter: Number.isFinite(retryAfter) ? retryAfter : null,
+      confirmation: errEnv?.error?.confirmation,
+    });
+  }
+
+  return (payload as ApiEnvelope<T>).data;
+}
+
+export const trustPayClient = {
+  isMockMode: IS_DEV_MOCK_MODE,
+
+  startSession(): Promise<DemoSessionData> {
+    return requestJson<DemoSessionData>("/api/v1/demo/sessions", {
+      method: "POST",
+      deadlineKind: "read",
+    });
+  },
+
+  resetSession(): Promise<DemoSessionData> {
+    return requestJson<DemoSessionData>("/api/v1/demo/reset", {
+      method: "POST",
+      deadlineKind: "read",
+    });
+  },
+
+  getWallet(onAuthRequired?: () => void): Promise<WalletData> {
+    return requestJson<WalletData>("/api/v1/wallet", {
+      method: "GET",
+      deadlineKind: "read",
+      onAuthRequired,
+    });
+  },
+
+  getContacts(q?: string): Promise<{ items: ContactOption[] }> {
+    const query = q ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return requestJson<{ items: ContactOption[] }>(`/api/v1/contacts${query}`, {
+      method: "GET",
+      deadlineKind: "read",
+    });
+  },
+
+  createConversation(): Promise<{ conversationId: string; createdAt: string }> {
+    return requestJson<{ conversationId: string; createdAt: string }>("/api/v1/conversations", {
+      method: "POST",
+      deadlineKind: "read",
+    });
+  },
+
+  sendMessage(conversationId: string, body: TurnRequest): Promise<TurnResponseData> {
+    return requestJson<TurnResponseData>(`/api/v1/conversations/${conversationId}/messages`, {
+      method: "POST",
+      deadlineKind: "chat",
+      body,
+    });
+  },
+
+  async transcribeAudio(
+    audioBlob: Blob,
+    signal?: AbortSignal
+  ): Promise<{ transcript: string; durationMs: number }> {
+    if (IS_DEV_MOCK_MODE) {
+      return mockApiDispatch<{ transcript: string; durationMs: number }>(
+        "POST",
+        "/api/v1/voice/transcriptions",
+        { size: audioBlob.size }
+      );
+    }
+    const form = new FormData();
+    form.append("audio", audioBlob, "voice.webm");
+    const timeoutSignal = AbortSignal.timeout(DEADLINE_MS.voice);
+    const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    let res: Response;
+    try {
+      res = await fetch("/api/v1/voice/transcriptions", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-TrustPay-Request": "web" },
+        body: form,
+        signal: combinedSignal,
+      });
+    } catch {
+      throw new TrustPayApiError({
+        status: 0,
+        code: "PROVIDER_TIMEOUT",
+        message: "Hết thời gian xử lý giọng nói. Bạn có thể nhập bằng chữ.",
+        isNetworkOrTimeout: true,
+      });
+    }
+    const json = (await res.json()) as ApiEnvelope<{ transcript: string; durationMs: number }> | ApiErrorEnvelope;
+    if (!res.ok) {
+      const err = json as ApiErrorEnvelope;
+      throw new TrustPayApiError({
+        status: res.status,
+        code: err.error?.code ?? "AUDIO_INVALID",
+        message: mapReasonToVietnamese(err.error?.code, err.error?.message),
+      });
+    }
+    return (json as ApiEnvelope<{ transcript: string; durationMs: number }>).data;
+  },
+
+  async synthesizeSpeech(responseId: string, signal?: AbortSignal): Promise<Blob> {
+    if (IS_DEV_MOCK_MODE) {
+      return new Blob([new Uint8Array([0x49, 0x44, 0x33])], { type: "audio/mpeg" });
+    }
+    const timeoutSignal = AbortSignal.timeout(DEADLINE_MS.voice);
+    const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const res = await fetch("/api/v1/voice/speech", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg, application/json",
+        "X-TrustPay-Request": "web",
+      },
+      body: JSON.stringify({ responseId }),
+      signal: combinedSignal,
+    });
+    if (!res.ok) {
+      const err = (await res.json()) as ApiErrorEnvelope;
+      throw new TrustPayApiError({
+        status: res.status,
+        code: err.error?.code ?? "PROVIDER_UNAVAILABLE",
+        message: mapReasonToVietnamese(err.error?.code, err.error?.message),
+      });
+    }
+    return res.blob();
+  },
+
+  getDraft(draftId: string): Promise<DraftData> {
+    return requestJson<DraftData>(`/api/v1/drafts/${draftId}`, {
+      method: "GET",
+      deadlineKind: "read",
+    });
+  },
+
+  patchDraft(
+    draftId: string,
+    body: { expectedVersion: number; note?: string; contactId?: string; amountVnd?: number }
+  ): Promise<DraftData> {
+    return requestJson<DraftData>(`/api/v1/drafts/${draftId}`, {
+      method: "PATCH",
+      deadlineKind: "read",
+      body,
+    });
+  },
+
+  cancelDraft(draftId: string, expectedVersion: number): Promise<{ draftId: string; version: number; status: "CANCELLED" }> {
+    return requestJson(`/api/v1/drafts/${draftId}/cancel`, {
+      method: "POST",
+      deadlineKind: "read",
+      body: { expectedVersion },
+    });
+  },
+
+  confirmDraft(
+    draftId: string,
+    idempotencyKey: string,
+    body: { expectedVersion: number; demoPin: string }
+  ): Promise<ConfirmationResult> {
+    return requestJson<ConfirmationResult>(`/api/v1/drafts/${draftId}/confirm`, {
+      method: "POST",
+      deadlineKind: "confirm",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body,
+    });
+  },
+
+  getConfirmationStatus(operation: Operation, idempotencyKey: string): Promise<ConfirmationResult> {
+    return requestJson<ConfirmationResult>(
+      `/api/v1/confirmations/status?operation=${encodeURIComponent(operation)}`,
+      {
+        method: "GET",
+        deadlineKind: "read",
+        headers: { "Idempotency-Key": idempotencyKey },
+      }
+    );
+  },
+
+  getTransaction(transactionId: string): Promise<{ transactionId: string; status: "SUCCEEDED"; receipt: ReceiptDto }> {
+    return requestJson(`/api/v1/transactions/${transactionId}`, {
+      method: "GET",
+      deadlineKind: "read",
+    });
+  },
+
+  listTransactions(cursor?: string): Promise<{ items: TransactionSummaryItem[]; page: CursorPage }> {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    return requestJson(`/api/v1/transactions${query}`, {
+      method: "GET",
+      deadlineKind: "read",
+    });
+  },
+
+  listSecurityEvents(cursor?: string): Promise<{ items: SecurityEventItem[]; page: CursorPage }> {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    return requestJson(`/api/v1/security/events${query}`, {
+      method: "GET",
+      deadlineKind: "read",
+    });
+  },
+};

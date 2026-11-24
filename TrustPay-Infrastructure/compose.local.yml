@@ -1,0 +1,23 @@
+name: trustpay-local
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16.11-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: trustpay_bootstrap
+      POSTGRES_PASSWORD: local_bootstrap_dev
+      POSTGRES_DB: postgres
+    volumes:
+      - pgdata_local:/var/lib/postgresql/data
+      - ./init/001-roles.sql:/docker-entrypoint-initdb.d/001-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trustpay_bootstrap -d trustpay_local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata_local:

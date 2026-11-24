@@ -1,0 +1,948 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  Mic,
+  MicOff,
+  Pencil,
+  RefreshCw,
+  Send,
+  Square,
+  Volume2,
+  X,
+} from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { TransactionReceiptCard } from "@/features/transactions/transaction-receipt-card";
+import { trustPayClient } from "@/lib/api/client";
+import { TrustPayApiError, mapReasonToVietnamese } from "@/lib/api/errors";
+import type {
+  ConfirmationResult,
+  ContactOption,
+  DraftData,
+  UiConfirmationState,
+} from "@/lib/api/types";
+import { formatOperationLabel, formatUtcToVnTime, formatVnd } from "@/lib/format";
+
+type VoiceUiState =
+  | "IDLE"
+  | "REQUESTING_PERMISSION"
+  | "RECORDING"
+  | "TRANSCRIBING"
+  | "TRANSCRIPT_REVIEW"
+  | "THINKING"
+  | "SPEAKING"
+  | "ERROR";
+
+interface ChatMessage {
+  id: string;
+  role: "USER" | "ASSISTANT";
+  text: string;
+  responseId?: string;
+  outcome?: string;
+  reasonCode?: string | null;
+  contactOptions?: ContactOption[];
+}
+
+interface RecoveryTracker {
+  operation: DraftData["operation"];
+  draftId: string;
+  draftVersion: number;
+  idempotencyKey: string;
+  transactionId: string | null;
+  uiState: UiConfirmationState;
+  detailMessage: string;
+}
+
+const SUGGESTED_PROMPTS = [
+  "Chuyển cho mẹ 500 nghìn",
+  "Chuyển cho Minh 200 nghìn",
+  "Thanh toán tiền điện tháng này",
+  "Đặt 2 vé xem phim dưới 400 nghìn",
+];
+
+function AssistantWorkspaceInner() {
+  const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [composerText, setComposerText] = useState(() => searchParams.get("prompt") ?? "");
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+
+  // Voice anti-race & cleanup refs (Doc 13 §13.2.3)
+  const [voiceState, setVoiceState] = useState<VoiceUiState>("IDLE");
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const voiceRevisionRef = useRef(0);
+  const sttAbortRef = useRef<AbortController | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsBlobUrlRef = useRef<string | null>(null);
+  const [speakingResponseId, setSpeakingResponseId] = useState<string | null>(null);
+
+  // Draft edit & Demo PIN dialog states (PIN never enters chat/cache/localStorage)
+  const [editOpen, setEditOpen] = useState(false);
+  const [editAmount, setEditAmount] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [demoPin, setDemoPin] = useState("");
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<RecoveryTracker | null>(null);
+  const [confirmedResult, setConfirmedResult] = useState<ConfirmationResult | null>(null);
+
+  const draftQuery = useQuery({
+    queryKey: ["draft", activeDraftId],
+    queryFn: () => trustPayClient.getDraft(activeDraftId!),
+    enabled: Boolean(activeDraftId),
+  });
+
+  useEffect(() => {
+    return () => {
+      sttAbortRef.current?.abort();
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      if (ttsAudioRef.current) {
+        ttsAudioRef.current.pause();
+      }
+      if (ttsBlobUrlRef.current) {
+        URL.revokeObjectURL(ttsBlobUrlRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (voiceState !== "RECORDING") {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setRecordSeconds((prev) => {
+        if (prev + 1 >= 30) {
+          mediaRecorderRef.current?.stop();
+          return 30;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [voiceState]);
+
+  function stopTtsPlayback() {
+    if (ttsAudioRef.current) {
+      ttsAudioRef.current.pause();
+      ttsAudioRef.current = null;
+    }
+    if (ttsBlobUrlRef.current) {
+      URL.revokeObjectURL(ttsBlobUrlRef.current);
+      ttsBlobUrlRef.current = null;
+    }
+    setSpeakingResponseId(null);
+    if (voiceState === "SPEAKING") {
+      setVoiceState("IDLE");
+    }
+  }
+
+  function bumpVoiceRevisionAndAbort() {
+    voiceRevisionRef.current += 1;
+    sttAbortRef.current?.abort();
+    sttAbortRef.current = null;
+  }
+
+  async function ensureConversationId(): Promise<string> {
+    if (conversationId) {
+      return conversationId;
+    }
+    const created = await trustPayClient.createConversation();
+    setConversationId(created.conversationId);
+    return created.conversationId;
+  }
+
+  const sendTurnMutation = useMutation({
+    mutationFn: async (params: { text: string; selectedContactId?: string }) => {
+      const cid = await ensureConversationId();
+      return trustPayClient.sendMessage(cid, {
+        text: params.text,
+        selectedContactId: params.selectedContactId,
+      });
+    },
+    onMutate: () => {
+      setVoiceState("THINKING");
+      setVoiceError(null);
+    },
+    onSuccess: (res, variables) => {
+      setMessages((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), role: "USER", text: variables.text },
+        {
+          id: res.responseId,
+          role: "ASSISTANT",
+          text: res.answer,
+          responseId: res.responseId,
+          outcome: res.outcome,
+          reasonCode: res.reasonCode,
+          contactOptions: res.contactOptions,
+        },
+      ]);
+      setComposerText("");
+      setVoiceState("IDLE");
+      if (res.outcome === "DRAFT_READY" && res.draftId) {
+        setActiveDraftId(res.draftId);
+        setConfirmedResult(null);
+        setRecovery(null);
+        void queryClient.invalidateQueries({ queryKey: ["draft", res.draftId] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+    },
+    onError: (err) => {
+      // Keep composerText so user can retry manually; never auto-retry.
+      setVoiceState("ERROR");
+      setVoiceError(err instanceof Error ? err.message : "Không thể gửi yêu cầu.");
+    },
+  });
+
+  function handleSendText(e?: React.FormEvent) {
+    e?.preventDefault();
+    const trimmed = composerText.trim();
+    if (!trimmed || sendTurnMutation.isPending) {
+      return;
+    }
+    stopTtsPlayback();
+    bumpVoiceRevisionAndAbort();
+    sendTurnMutation.mutate({ text: trimmed });
+  }
+
+  async function handleStartRecording() {
+    stopTtsPlayback();
+    bumpVoiceRevisionAndAbort();
+    setVoiceError(null);
+
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setVoiceState("ERROR");
+      setVoiceError("Trình duyệt chưa hỗ trợ thu âm WebM/Opus. Vui lòng nhập bằng chữ.");
+      return;
+    }
+
+    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus"
+      : MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+    if (!mimeType) {
+      setVoiceState("ERROR");
+      setVoiceError("Thiết bị không hỗ trợ codec WebM/Opus. Vui lòng nhập bằng chữ.");
+      return;
+    }
+
+    setVoiceState("REQUESTING_PERMISSION");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+      const recorder = new MediaRecorder(stream, { mimeType });
+      mediaRecorderRef.current = recorder;
+      const capturedRevision = voiceRevisionRef.current;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        if (capturedRevision !== voiceRevisionRef.current) {
+          return;
+        }
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        if (blob.size === 0) {
+          setVoiceState("IDLE");
+          return;
+        }
+        setVoiceState("TRANSCRIBING");
+        const controller = new AbortController();
+        sttAbortRef.current = controller;
+        try {
+          const stt = await trustPayClient.transcribeAudio(blob, controller.signal);
+          if (capturedRevision !== voiceRevisionRef.current) {
+            return;
+          }
+          // Populate editable review box; NEVER auto-submit.
+          setComposerText(stt.transcript);
+          setVoiceState("TRANSCRIPT_REVIEW");
+        } catch (err) {
+          if (capturedRevision !== voiceRevisionRef.current) {
+            return;
+          }
+          setVoiceState("ERROR");
+          setVoiceError(
+            err instanceof Error ? err.message : "Không nhận dạng được giọng nói. Hãy gõ chữ."
+          );
+        }
+      };
+
+      recorder.start();
+      setRecordSeconds(0);
+      setVoiceState("RECORDING");
+    } catch {
+      setVoiceState("ERROR");
+      setVoiceError("Không được cấp quyền micro. Bạn vẫn có thể gõ yêu cầu bằng chữ.");
+    }
+  }
+
+  function handleStopRecording() {
+    mediaRecorderRef.current?.stop();
+  }
+
+  function handleCancelVoice() {
+    bumpVoiceRevisionAndAbort();
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    mediaStreamRef.current = null;
+    setComposerText("");
+    setVoiceState("IDLE");
+    setVoiceError(null);
+  }
+
+  async function handlePlayTts(responseId: string) {
+    if (speakingResponseId === responseId) {
+      stopTtsPlayback();
+      return;
+    }
+    stopTtsPlayback();
+    try {
+      setVoiceState("SPEAKING");
+      setSpeakingResponseId(responseId);
+      const mp3Blob = await trustPayClient.synthesizeSpeech(responseId);
+      const url = URL.createObjectURL(mp3Blob);
+      ttsBlobUrlRef.current = url;
+      const audio = new Audio(url);
+      ttsAudioRef.current = audio;
+      audio.onended = () => stopTtsPlayback();
+      audio.onerror = () => stopTtsPlayback();
+      await audio.play();
+    } catch (err) {
+      stopTtsPlayback();
+      setVoiceError(
+        err instanceof Error ? err.message : "Không phát được giọng đọc tổng hợp. Hãy xem văn bản."
+      );
+    }
+  }
+
+  const patchDraftMutation = useMutation({
+    mutationFn: async () => {
+      const draft = draftQuery.data;
+      if (!draft) {
+        throw new Error("Không có bản nháp");
+      }
+      const parsedAmount = editAmount.trim() ? Number.parseInt(editAmount.trim(), 10) : undefined;
+      return trustPayClient.patchDraft(draft.draftId, {
+        expectedVersion: draft.version,
+        note: editNote.trim(),
+        amountVnd: draft.operation === "TRANSFER" ? parsedAmount : undefined,
+      });
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["draft", updated.draftId], updated);
+      setEditOpen(false);
+    },
+  });
+
+  const cancelDraftMutation = useMutation({
+    mutationFn: async () => {
+      const draft = draftQuery.data;
+      if (!draft) {
+        throw new Error("Không có bản nháp");
+      }
+      return trustPayClient.cancelDraft(draft.draftId, draft.version);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["draft", activeDraftId] });
+      void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+    },
+  });
+
+  async function runBoundedRecoveryLookup(tracker: RecoveryTracker) {
+    const backoffMs = [0, 1000, 2000, 4000];
+    for (const delay of backoffMs) {
+      if (delay > 0) {
+        await new Promise((r) => setTimeout(r, delay));
+      }
+      try {
+        if (tracker.transactionId) {
+          const tx = await trustPayClient.getTransaction(tracker.transactionId);
+          const result: ConfirmationResult = {
+            operation: tracker.operation,
+            draftId: tracker.draftId,
+            draftVersion: tracker.draftVersion,
+            status: "SUCCEEDED",
+            transactionId: tx.transactionId,
+            reasonCode: null,
+            receipt: tx.receipt,
+          };
+          setConfirmedResult(result);
+          setRecovery(null);
+          void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+          void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+          void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+          return;
+        }
+        const statusRes = await trustPayClient.getConfirmationStatus(
+          tracker.operation,
+          tracker.idempotencyKey
+        );
+        if (statusRes.status === "SUCCEEDED") {
+          setConfirmedResult(statusRes);
+          setRecovery(null);
+          void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+          void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+          return;
+        }
+        if (statusRes.status !== "PENDING") {
+          setRecovery({
+            ...tracker,
+            uiState: statusRes.status,
+            detailMessage: mapReasonToVietnamese(statusRes.reasonCode),
+          });
+          return;
+        }
+      } catch {
+        // 404/503/network NEVER concludes FAILED; keep UNKNOWN and offer manual GET check.
+      }
+    }
+    setRecovery({
+      ...tracker,
+      uiState: "UNKNOWN",
+      detailMessage:
+        "Chưa xác minh được kết quả giao dịch sau 3 lượt tra cứu. Không tự gửi lại lệnh — hãy bấm Kiểm tra lại.",
+    });
+  }
+
+  const confirmDraftMutation = useMutation({
+    mutationFn: async (params: { draft: DraftData; pin: string; idempotencyKey: string }) => {
+      return trustPayClient.confirmDraft(params.draft.draftId, params.idempotencyKey, {
+        expectedVersion: params.draft.version,
+        demoPin: params.pin,
+      });
+    },
+    onMutate: () => {
+      setConfirmError(null);
+    },
+    onSuccess: (res, vars) => {
+      setDemoPin("");
+      if (res.status === "PENDING") {
+        setPinDialogOpen(false);
+        const tracker: RecoveryTracker = {
+          operation: vars.draft.operation,
+          draftId: vars.draft.draftId,
+          draftVersion: vars.draft.version,
+          idempotencyKey: vars.idempotencyKey,
+          transactionId: null,
+          uiState: "PENDING",
+          detailMessage: "Xác nhận đang được xử lý tại máy chủ. Đang tra cứu trạng thái...",
+        };
+        setRecovery(tracker);
+        void runBoundedRecoveryLookup(tracker);
+        return;
+      }
+      setConfirmedResult(res);
+      setPinDialogOpen(false);
+      setRecovery(null);
+      void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      void queryClient.invalidateQueries({ queryKey: ["draft", vars.draft.draftId] });
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+    },
+    onError: (err, vars) => {
+      setDemoPin("");
+      if (err instanceof TrustPayApiError) {
+        if (err.confirmation) {
+          setPinDialogOpen(false);
+          setRecovery({
+            operation: vars.draft.operation,
+            draftId: vars.draft.draftId,
+            draftVersion: vars.draft.version,
+            idempotencyKey: vars.idempotencyKey,
+            transactionId: err.confirmation.transactionId,
+            uiState: err.confirmation.status,
+            detailMessage: mapReasonToVietnamese(err.confirmation.reasonCode, err.message),
+          });
+          return;
+        }
+        if (err.isNetworkOrTimeout || err.code === "CONFIRMATION_OUTCOME_UNAVAILABLE") {
+          setPinDialogOpen(false);
+          const tracker: RecoveryTracker = {
+            operation: vars.draft.operation,
+            draftId: vars.draft.draftId,
+            draftVersion: vars.draft.version,
+            idempotencyKey: vars.idempotencyKey,
+            transactionId: null,
+            uiState: "UNKNOWN",
+            detailMessage: "Mất phản hồi xác nhận. Đang tra cứu chỉ đọc từ máy chủ...",
+          };
+          setRecovery(tracker);
+          void runBoundedRecoveryLookup(tracker);
+          return;
+        }
+        setConfirmError(err.message);
+        return;
+      }
+      setConfirmError("Không thể xác nhận giao dịch.");
+    },
+  });
+
+  function handleConfirmSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const draft = draftQuery.data;
+    if (!draft || !/^[0-9]{6}$/.test(demoPin) || confirmDraftMutation.isPending) {
+      setConfirmError("Vui lòng nhập đủ 6 chữ số Demo PIN.");
+      return;
+    }
+    const freshKey = crypto.randomUUID();
+    confirmDraftMutation.mutate({ draft, pin: demoPin, idempotencyKey: freshKey });
+  }
+
+  const activeDraft = draftQuery.data;
+  const confirmDisabled =
+    !activeDraft ||
+    activeDraft.status !== "AWAITING_CONFIRMATION" ||
+    activeDraft.confirmationPending ||
+    Boolean(recovery && (recovery.uiState === "PENDING" || recovery.uiState === "UNKNOWN"));
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-12">
+      {/* Left/Center Chat + Voice Thread */}
+      <div className="lg:col-span-7 flex flex-col gap-4">
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-lg">Trợ lý giao dịch TrustPay</CardTitle>
+                <CardDescription>
+                  Dữ liệu chat/voice mô phỏng được gửi tới máy chủ AI để phân tích và không lưu audio thô. Không đọc PIN hoặc thông tin thật.
+                </CardDescription>
+              </div>
+              <Badge variant="outline">Push-to-talk</Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {SUGGESTED_PROMPTS.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  onClick={() => setComposerText(prompt)}
+                  className="rounded-full border border-border bg-muted/40 px-3 py-1.5 text-xs hover:border-accent"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+
+            <div
+              aria-live="polite"
+              className="min-h-[260px] max-h-[420px] overflow-y-auto space-y-3 rounded-xl border border-border bg-muted/20 p-3"
+            >
+              {messages.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-12">
+                  Hãy nhập yêu cầu tiếng Việt hoặc bấm nút Micro để nói. AI sẽ làm rõ và tạo bản nháp tin cậy.
+                </p>
+              ) : (
+                messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col gap-2 rounded-xl p-3 text-sm ${
+                      msg.role === "USER"
+                        ? "ml-8 bg-primary text-primary-foreground"
+                        : "mr-8 border border-border bg-card"
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap">{msg.text}</p>
+                    {msg.role === "ASSISTANT" && msg.contactOptions && msg.contactOptions.length > 0 && (
+                      <div className="mt-2 space-y-1.5">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Chọn đúng người nhận từ danh bạ:
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {msg.contactOptions.map((c) => (
+                            <Button
+                              key={c.contactId}
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                sendTurnMutation.mutate({
+                                  text: `Chọn ${c.displayName} (${c.maskedAccount})`,
+                                  selectedContactId: c.contactId,
+                                })
+                              }
+                            >
+                              {c.displayName} · {c.maskedAccount}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {msg.role === "ASSISTANT" && msg.responseId && (
+                      <div className="flex items-center justify-between pt-1 border-t border-border/50 text-xs text-muted-foreground">
+                        <span>{msg.outcome}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 gap-1"
+                          onClick={() => handlePlayTts(msg.responseId!)}
+                        >
+                          {speakingResponseId === msg.responseId ? (
+                            <>
+                              <Square className="size-3" />
+                              <span>Dừng đọc</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="size-3" />
+                              <span>Nghe (Giọng tổng hợp)</span>
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {voiceError && (
+              <div role="alert" className="rounded-lg border border-amber-400/60 bg-amber-50 p-2.5 text-xs text-amber-950">
+                {voiceError}
+              </div>
+            )}
+
+            {voiceState === "TRANSCRIPT_REVIEW" && (
+              <div className="flex items-center justify-between rounded-lg border border-accent/50 bg-accent/10 px-3 py-2 text-xs">
+                <span>Kiểm tra lại transcript trước khi bấm Gửi (không tự động gửi).</span>
+                <Button type="button" size="sm" variant="ghost" onClick={handleCancelVoice}>
+                  <X className="size-3.5 mr-1" /> Bỏ
+                </Button>
+              </div>
+            )}
+
+            <form onSubmit={handleSendText} className="space-y-2">
+              <div className="flex gap-2">
+                {voiceState === "RECORDING" ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="min-h-11 shrink-0 gap-1.5"
+                    onClick={handleStopRecording}
+                  >
+                    <MicOff className="size-4" />
+                    <span>Dừng ({recordSeconds}s/30s)</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 shrink-0 gap-1.5"
+                    disabled={voiceState === "TRANSCRIBING" || sendTurnMutation.isPending}
+                    onClick={handleStartRecording}
+                  >
+                    {voiceState === "TRANSCRIBING" ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Mic className="size-4 text-accent" />
+                    )}
+                    <span>{voiceState === "TRANSCRIBING" ? "Đang chép..." : "Nói"}</span>
+                  </Button>
+                )}
+
+                <Input
+                  value={composerText}
+                  onChange={(e) => {
+                    bumpVoiceRevisionAndAbort();
+                    setComposerText(e.target.value);
+                  }}
+                  placeholder="Nhập yêu cầu tiếng Việt (ví dụ: Chuyển cho mẹ 500 nghìn)..."
+                  className="min-h-11 flex-1"
+                  maxLength={2000}
+                />
+
+                <Button
+                  type="submit"
+                  className="min-h-11 shrink-0 gap-1.5 bg-primary text-primary-foreground"
+                  disabled={!composerText.trim() || sendTurnMutation.isPending}
+                >
+                  {sendTurnMutation.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Send className="size-4" />
+                  )}
+                  <span>Gửi</span>
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Right Column: Trusted Draft Card + Recovery + Receipt */}
+      <div className="lg:col-span-5 space-y-4">
+        {recovery && (
+          <Card className="border-amber-500/60">
+            <CardHeader className="pb-2">
+              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="size-4" />
+                <CardTitle className="text-base">Trạng thái xác nhận: {recovery.uiState}</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <p>{recovery.detailMessage}</p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-10 gap-1.5"
+                onClick={() => void runBoundedRecoveryLookup(recovery)}
+              >
+                <RefreshCw className="size-4" />
+                <span>Kiểm tra lại (GET chỉ đọc)</span>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {confirmedResult?.receipt && <TransactionReceiptCard receipt={confirmedResult.receipt} />}
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-base">Trusted Draft Card</CardTitle>
+              {activeDraft && (
+                <Badge variant={activeDraft.status === "SUCCEEDED" ? "default" : "outline"}>
+                  v{activeDraft.version} · {activeDraft.status}
+                </Badge>
+              )}
+            </div>
+            <CardDescription>
+              Dữ liệu snapshot đọc trực tiếp từ backend PostgreSQL, không lấy từ câu trả lời LLM.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {!activeDraftId ? (
+              <p className="text-sm text-muted-foreground">
+                Chưa có bản nháp. Hãy gửi yêu cầu giao dịch ở khung trò chuyện bên trái.
+              </p>
+            ) : draftQuery.isLoading ? (
+              <p className="text-sm text-muted-foreground">Đang tải snapshot bản nháp...</p>
+            ) : activeDraft ? (
+              <div className="space-y-4">
+                <div className="rounded-lg bg-muted/40 p-3 space-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Nghiệp vụ</span>
+                    <span className="font-medium">{formatOperationLabel(activeDraft.operation)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Người nhận</span>
+                    <span className="font-medium">
+                      {activeDraft.recipient.displayName}{" "}
+                      {activeDraft.recipient.maskedAccount ?? ""}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Số tiền</span>
+                    <span className="text-lg font-bold tabular-nums text-primary">
+                      {formatVnd(activeDraft.totalVnd)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Phí sandbox</span>
+                    <span>{formatVnd(activeDraft.feeVnd)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Ghi chú</span>
+                    <span>{activeDraft.note || "—"}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Hết hạn</span>
+                    <span>{formatUtcToVnTime(activeDraft.expiresAt)}</span>
+                  </div>
+                </div>
+
+                {activeDraft.status === "AWAITING_CONFIRMATION" && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11 gap-1.5"
+                      onClick={() => {
+                        setEditAmount(String(activeDraft.amountVnd));
+                        setEditNote(activeDraft.note);
+                        setEditOpen(true);
+                      }}
+                    >
+                      <Pencil className="size-4" /> Sửa
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11 text-destructive"
+                      disabled={cancelDraftMutation.isPending}
+                      onClick={() => cancelDraftMutation.mutate()}
+                    >
+                      Hủy
+                    </Button>
+                    <Button
+                      type="button"
+                      className="min-h-11 flex-1 gap-1.5 bg-accent text-accent-foreground hover:bg-accent/90"
+                      disabled={confirmDisabled}
+                      onClick={() => {
+                        setConfirmError(null);
+                        setDemoPin("");
+                        setPinDialogOpen(true);
+                      }}
+                    >
+                      <CheckCircle2 className="size-4" />
+                      <span>Xác thực &amp; thanh toán</span>
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Edit Draft Dialog */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Chỉnh sửa bản nháp (Tăng version)</DialogTitle>
+            <DialogDescription>
+              Mọi thay đổi tạo phiên bản mới và vô hiệu hóa mọi ủy quyền cũ.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {activeDraft?.operation === "TRANSFER" && (
+              <div>
+                <label className="text-xs font-medium">Số tiền (VND, ≤ 5.000.000)</label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={5000000}
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                />
+              </div>
+            )}
+            <div>
+              <label className="text-xs font-medium">Ghi chú (≤ 140 ký tự)</label>
+              <Input value={editNote} maxLength={140} onChange={(e) => setEditNote(e.target.value)} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
+              Đóng
+            </Button>
+            <Button
+              type="button"
+              disabled={patchDraftMutation.isPending}
+              onClick={() => patchDraftMutation.mutate()}
+            >
+              Lưu phiên bản mới
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Isolated Demo PIN Confirmation Dialog */}
+      <Dialog open={pinDialogOpen} onOpenChange={setPinDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Xác nhận giao dịch bằng Demo PIN</DialogTitle>
+            <DialogDescription>
+              Kiểm tra lại thông tin snapshot trước khi nhập Demo PIN 6 chữ số (mặc định demo: 246810).
+              Mã PIN không đi vào chat hay bộ nhớ đệm.
+            </DialogDescription>
+          </DialogHeader>
+          {activeDraft && (
+            <div className="rounded-lg border border-border p-3 text-xs space-y-1">
+              <div className="flex justify-between">
+                <span>Người nhận:</span>
+                <span className="font-semibold">{activeDraft.recipient.displayName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Tổng tiền:</span>
+                <span className="font-bold text-primary">{formatVnd(activeDraft.totalVnd)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Phiên bản snapshot:</span>
+                <span className="font-mono">v{activeDraft.version}</span>
+              </div>
+            </div>
+          )}
+          <form onSubmit={handleConfirmSubmit} className="space-y-3">
+            <div>
+              <label htmlFor="demo-pin-input" className="text-xs font-medium">
+                Demo PIN (6 chữ số)
+              </label>
+              <Input
+                id="demo-pin-input"
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                autoComplete="off"
+                value={demoPin}
+                onChange={(e) => setDemoPin(e.target.value.replace(/\D/g, ""))}
+                placeholder="••••••"
+                className="mt-1 min-h-11 font-mono tracking-widest"
+              />
+            </div>
+            {confirmError && (
+              <p role="alert" className="text-xs text-destructive">
+                {confirmError}
+              </p>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setPinDialogOpen(false)}>
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                disabled={confirmDraftMutation.isPending}
+                className="bg-accent text-accent-foreground"
+              >
+                {confirmDraftMutation.isPending ? "Đang xác nhận..." : "Xác nhận ghi sổ mô phỏng"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+export default function AssistantPage() {
+  return (
+    <Suspense fallback={<div className="text-sm text-muted-foreground">Đang tải trợ lý...</div>}>
+      <AssistantWorkspaceInner />
+    </Suspense>
+  );
+}

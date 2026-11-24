@@ -1,0 +1,26 @@
+{
+  "data": {
+    "conversationId": "33333333-3333-4333-8333-333333333333",
+    "responseId": "44444444-4444-4444-8444-444444444445",
+    "correlationId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc",
+    "outcome": "NEEDS_CLARIFICATION",
+    "answer": "Có nhiều người nhận tên Minh trong danh bạ của bạn. Vui lòng chọn đúng người nhận.",
+    "draftId": null,
+    "reasonCode": "AMBIGUOUS_PAYEE",
+    "contactOptions": [
+      {
+        "contactId": "22222222-2222-4222-8222-222222222223",
+        "displayName": "Minh (Công ty)",
+        "maskedAccount": "•••• 3401"
+      },
+      {
+        "contactId": "22222222-2222-4222-8222-222222222224",
+        "displayName": "Minh (Đại học)",
+        "maskedAccount": "•••• 7890"
+      }
+    ]
+  },
+  "meta": {
+    "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab"
+  }
+}

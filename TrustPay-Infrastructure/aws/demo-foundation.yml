@@ -1,0 +1,263 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: TrustPay demo foundation in ap-southeast-1. Web ingress is disabled by default.
+
+Parameters:
+  UbuntuAmiId:
+    Type: AWS::EC2::Image::Id
+    Description: Pinned Canonical Ubuntu 24.04 LTS amd64 EBS AMI for Singapore.
+  AvailabilityZone:
+    Type: AWS::EC2::AvailabilityZone::Name
+  RootVolumeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 8
+  DataVolumeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 1
+  WebIngress:
+    Type: String
+    Default: 'disabled'
+    AllowedValues: ['disabled', 'enabled']
+
+Conditions:
+  WebIngressEnabled: !Equals [!Ref WebIngress, 'enabled']
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.32.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AvailabilityZone
+      CidrBlock: 10.32.0.0/24
+      MapPublicIpOnLaunch: false
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTable:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref RouteTable
+
+  DemoSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: TrustPay demo host, SSM management and optional Caddy ingress
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - Description: HTTPS for AWS, registry, package repositories and providers
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+  HttpIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: WebIngressEnabled
+    Properties:
+      GroupId: !Ref DemoSecurityGroup
+      Description: Caddy redirect and ACME
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+      CidrIp: 0.0.0.0/0
+
+  HttpsIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: WebIngressEnabled
+    Properties:
+      GroupId: !Ref DemoSecurityGroup
+      Description: Caddy HTTPS
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
+
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireDailyDumps
+            Prefix: daily/
+            Status: Enabled
+            ExpirationInDays: 7
+          - Id: AbortIncompleteBackups
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  BackupBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref BackupBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTLS
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt BackupBucket.Arn
+              - !Sub '${BackupBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  DemoHostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: UploadDemoBackups
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                Resource:
+                  - !Sub '${BackupBucket.Arn}/daily/*'
+                  - !Sub '${BackupBucket.Arn}/pre-migration/*'
+
+  DemoHostProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref DemoHostRole
+
+  DemoHost:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref UbuntuAmiId
+      InstanceType: c7i-flex.large
+      IamInstanceProfile: !Ref DemoHostProfile
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref DemoSecurityGroup
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+        HttpProtocolIpv6: disabled
+        InstanceMetadataTags: disabled
+      PropagateTagsToVolumeOnCreation: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            Encrypted: true
+            VolumeType: gp3
+            VolumeSize: !Ref RootVolumeGiB
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: trustpay-demo
+
+  DemoAddress:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties:
+      Domain: vpc
+
+  DemoAddressAssociation:
+    Type: AWS::EC2::EIPAssociation
+    DependsOn:
+      - InternetRoute
+      - PublicSubnetRouteTable
+    Properties:
+      AllocationId: !GetAtt DemoAddress.AllocationId
+      InstanceId: !Ref DemoHost
+
+  DemoData:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone: !Ref AvailabilityZone
+      Encrypted: true
+      VolumeType: gp3
+      Size: !Ref DataVolumeGiB
+      Tags:
+        - Key: Name
+          Value: trustpay-demo-data
+
+  DemoDataAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Properties:
+      Device: /dev/sdf
+      InstanceId: !Ref DemoHost
+      VolumeId: !Ref DemoData
+
+Outputs:
+  VpcId:
+    Value: !Ref Vpc
+  PublicSubnetId:
+    Value: !Ref PublicSubnet
+  SecurityGroupId:
+    Value: !Ref DemoSecurityGroup
+  InstanceId:
+    Value: !Ref DemoHost
+  ElasticIp:
+    Value: !Ref DemoAddress
+  ElasticIpAllocationId:
+    Value: !GetAtt DemoAddress.AllocationId
+  DataVolumeId:
+    Value: !Ref DemoData
+  BackupBucketName:
+    Value: !Ref BackupBucket
+  HostRoleName:
+    Value: !Ref DemoHostRole

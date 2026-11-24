@@ -1,0 +1,119 @@
+name: TrustPay CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend Checks & PostgreSQL 16 Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: trustpay_bootstrap
+          POSTGRES_PASSWORD: ci_bootstrap_pw
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U trustpay_bootstrap"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system media tools (ffprobe/ffmpeg)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg postgresql-client
+
+      - name: Setup uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install locked backend dependencies
+        working-directory: TrustPay-Backend
+        run: uv sync --locked
+
+      - name: Lint, typecheck, architecture, unit, and contract tests
+        working-directory: TrustPay-Backend
+        run: |
+          uv run ruff check app tests
+          uv run mypy app tests
+          uv run pytest -v tests/architecture tests/unit tests/contract
+
+      - name: Provision PG16 roles & run M1 integration tests
+        working-directory: TrustPay-Backend
+        env:
+          PGPASSWORD: ci_bootstrap_pw
+          MIGRATION_DATABASE_URL: postgresql+psycopg://trustpay_migrator:ci_migrator_pw@127.0.0.1:5432/trustpay_ci
+          TEST_DATABASE_URL: postgresql+psycopg://trustpay_runtime:ci_runtime_pw@127.0.0.1:5432/trustpay_ci
+        run: |
+          psql -h 127.0.0.1 -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE trustpay_migrator LOGIN PASSWORD 'ci_migrator_pw';"
+          psql -h 127.0.0.1 -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE trustpay_runtime LOGIN PASSWORD 'ci_runtime_pw';"
+          psql -h 127.0.0.1 -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE trustpay_ci OWNER trustpay_migrator;"
+          psql -h 127.0.0.1 -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1 -c "REVOKE ALL ON DATABASE trustpay_ci FROM PUBLIC; GRANT CONNECT ON DATABASE trustpay_ci TO trustpay_runtime;"
+          uv run pytest -v tests/integration
+
+  frontend:
+    name: Frontend Lint, Typecheck & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.22.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: TrustPay-Frontend/pnpm-lock.yaml
+
+      - name: Install frozen frontend dependencies
+        working-directory: TrustPay-Frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: ESLint, TypeScript check, and Next.js production build
+        working-directory: TrustPay-Frontend
+        env:
+          NEXT_PUBLIC_MOCK_API: "false"
+        run: |
+          pnpm exec eslint .
+          pnpm exec tsc --noEmit
+          pnpm build
+
+      - name: Verify notice file and absence of forbidden Arena runner / Clerk calls
+        working-directory: TrustPay-Frontend
+        run: |
+          test -f THIRD_PARTY_NOTICES.md
+          ! grep -rnE "arena/runs|@clerk" src/
+
+  isolation-check:
+    name: Arena Isolation & Artifact Schema Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify public stack contains zero Arena OFF/runner artifacts
+        run: |
+          ! grep -rnE "TrustPay-Arena|shield_off|SHIELD_OFF|/arena/runs" TrustPay-Backend/app TrustPay-Infrastructure/compose.demo.yml
+          test ! -d frontend && test ! -d backend
+
+      - name: Validate Arena exporter with empty baseline report
+        run: |
+          cd TrustPay-Arena
+          uv run python exporter/validate_report.py ../TrustPay-Contracts/examples/arena-report-empty-valid.json

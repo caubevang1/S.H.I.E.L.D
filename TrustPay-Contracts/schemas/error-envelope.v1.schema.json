@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trustpay.local/schemas/error-envelope.v1.schema.json",
+  "title": "TrustPay Error Envelope v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["error", "meta"],
+  "properties": {
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "details"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "INVALID_REQUEST",
+            "INVALID_CURSOR",
+            "AUTH_REQUIRED",
+            "CSRF_REJECTED",
+            "DEMO_PIN_INVALID",
+            "PAYEE_NOT_ALLOWED",
+            "MERCHANT_UNVERIFIED",
+            "MANDATE_INVALID",
+            "EXECUTION_LIMIT",
+            "POLICY_DENIED",
+            "RESOURCE_NOT_FOUND",
+            "CONFIRMATION_NOT_FOUND",
+            "SESSION_ALREADY_ACTIVE",
+            "CONVERSATION_BUSY",
+            "SNAPSHOT_CHANGED",
+            "DRAFT_EXPIRED",
+            "DRAFT_CANCELLED",
+            "DRAFT_ALREADY_SUCCEEDED",
+            "DRAFT_CONFIRMATION_PENDING",
+            "IDEMPOTENCY_CONFLICT",
+            "MANDATE_EXPIRED",
+            "MANDATE_CONSUMED",
+            "CONFIRMATION_CANCELLED",
+            "BILL_ALREADY_PAID",
+            "CART_ALREADY_CHECKED_OUT",
+            "SPEECH_SOURCE_STALE",
+            "PAYLOAD_TOO_LARGE",
+            "UNSUPPORTED_MEDIA_TYPE",
+            "BUSINESS_VALIDATION_FAILED",
+            "OVER_LIMIT",
+            "INSUFFICIENT_FUNDS",
+            "AUDIO_INVALID",
+            "AUDIO_TOO_LONG",
+            "TRANSCRIPT_EMPTY",
+            "RATE_LIMITED",
+            "PIN_RATE_LIMITED",
+            "LLM_QUOTA_EXHAUSTED",
+            "STT_QUOTA_EXHAUSTED",
+            "INTERNAL_ERROR",
+            "TRANSACTION_ROLLED_BACK",
+            "API_UNAVAILABLE",
+            "SECURITY_CHECK_UNAVAILABLE",
+            "CONFIRMATION_OUTCOME_UNAVAILABLE",
+            "PROVIDER_UNAVAILABLE",
+            "PROVIDER_TIMEOUT",
+            "AGENT_OUTPUT_INVALID"
+          ]
+        },
+        "message": { "type": "string", "minLength": 1 },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "issue"],
+            "properties": {
+              "field": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "issue": { "type": "string", "minLength": 1, "maxLength": 120 }
+            }
+          }
+        },
+        "confirmation": {
+          "$ref": "https://trustpay.local/schemas/confirmation.v1.schema.json#/$defs/ConfirmationResult"
+        }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId"],
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    }
+  }
+}

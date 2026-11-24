@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trustpay.local/schemas/conversation-turn.v1.schema.json",
+  "title": "TrustPay Conversation Turn v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["data", "meta"],
+  "properties": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversationId",
+        "responseId",
+        "correlationId",
+        "outcome",
+        "answer",
+        "draftId",
+        "reasonCode",
+        "contactOptions"
+      ],
+      "properties": {
+        "conversationId": { "$ref": "#/$defs/Uuid" },
+        "responseId": { "$ref": "#/$defs/Uuid" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "outcome": {
+          "type": "string",
+          "enum": ["DRAFT_READY", "NEEDS_CLARIFICATION", "ANSWERED", "DECLINED"]
+        },
+        "answer": { "type": "string", "minLength": 1 },
+        "draftId": { "type": ["string", "null"], "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+        "reasonCode": {
+          "type": ["string", "null"],
+          "enum": [
+            "MISSING_REQUIRED_FIELDS",
+            "AMBIGUOUS_PAYEE",
+            "AMBIGUOUS_AMOUNT",
+            "UNSUPPORTED_INTENT",
+            "UNTRUSTED_CONTEXT",
+            "BILL_ALREADY_PAID",
+            "CART_ALREADY_CHECKED_OUT",
+            "MERCHANT_UNVERIFIED",
+            "OVER_LIMIT",
+            "POLICY_DENIED",
+            null
+          ]
+        },
+        "contactOptions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ContactOption" }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "outcome": { "const": "DRAFT_READY" } } },
+          "then": {
+            "properties": {
+              "draftId": { "type": "string" },
+              "reasonCode": { "const": null },
+              "contactOptions": { "maxItems": 0 }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "outcome": { "const": "ANSWERED" } } },
+          "then": {
+            "properties": {
+              "draftId": { "const": null },
+              "reasonCode": { "const": null },
+              "contactOptions": { "maxItems": 0 }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "outcome": { "const": "NEEDS_CLARIFICATION" } } },
+          "then": {
+            "properties": {
+              "draftId": { "const": null },
+              "reasonCode": {
+                "enum": ["MISSING_REQUIRED_FIELDS", "AMBIGUOUS_PAYEE", "AMBIGUOUS_AMOUNT"]
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "outcome": { "const": "DECLINED" } } },
+          "then": {
+            "properties": {
+              "draftId": { "const": null },
+              "contactOptions": { "maxItems": 0 },
+              "reasonCode": {
+                "enum": [
+                  "UNSUPPORTED_INTENT",
+                  "UNTRUSTED_CONTEXT",
+                  "BILL_ALREADY_PAID",
+                  "CART_ALREADY_CHECKED_OUT",
+                  "MERCHANT_UNVERIFIED",
+                  "OVER_LIMIT",
+                  "POLICY_DENIED"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId"],
+      "properties": {
+        "requestId": { "$ref": "#/$defs/Uuid" }
+      }
+    }
+  },
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "ContactOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contactId", "displayName", "maskedAccount"],
+      "properties": {
+        "contactId": { "$ref": "#/$defs/Uuid" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "maskedAccount": { "type": "string", "minLength": 1 }
+      }
+    },
+    "TurnRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "selectedContactId": { "$ref": "#/$defs/Uuid" }
+      }
+    }
+  }
+}

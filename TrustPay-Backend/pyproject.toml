@@ -1,0 +1,61 @@
+[project]
+name = "trustpay-backend"
+version = "0.1.0"
+description = "TrustPay AI & AgentShield FastAPI Modular Monolith (P0 Sandbox)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.13.3,<2.0",
+    "argon2-cffi>=23.1.0,<26.0",
+    "fastapi>=0.115.6,<1.0",
+    "httpx>=0.27.2,<1.0",
+    "langgraph>=1.0.0,<2.0",
+    "psycopg[binary]>=3.2.3,<4.0",
+    "pydantic>=2.9.2,<3.0",
+    "pydantic-settings>=2.5.2,<3.0",
+    "python-multipart>=0.0.18,<1.0",
+    "pyyaml>=6.0.2,<7.0",
+    "sqlalchemy[asyncio]>=2.0.35,<3.0",
+    "uvicorn[standard]>=0.32.0,<1.0",
+]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.23.0,<5.0",
+    "mypy>=1.13.0,<2.0",
+    "pytest>=8.3.3,<9.0",
+    "pytest-asyncio>=0.24.0,<1.0",
+    "ruff>=0.8.0,<1.0",
+    "types-PyYAML>=6.0.12.20240917,<7.0",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "ASYNC"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107", "S314", "S603", "S607"]
+"app/modules/speech/media.py" = ["S603", "S607"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+disallow_any_generics = true
+explicit_package_bases = true
+plugins = ["pydantic.mypy"]
+mypy_path = "."
+
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*", "referencing", "referencing.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]

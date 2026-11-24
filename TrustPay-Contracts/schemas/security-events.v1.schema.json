@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trustpay.local/schemas/security-events.v1.schema.json",
+  "title": "TrustPay Security Events Page v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["data", "meta"],
+  "properties": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "page"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SecurityEventItem" }
+        },
+        "page": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["limit", "hasMore", "nextCursor"],
+          "properties": {
+            "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+            "hasMore": { "type": "boolean" },
+            "nextCursor": { "type": ["string", "null"], "maxLength": 1024 }
+          }
+        }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId"],
+      "properties": {
+        "requestId": { "$ref": "#/$defs/Uuid" }
+      }
+    }
+  },
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "UtcDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "SecurityEventItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eventId",
+        "correlationId",
+        "source",
+        "action",
+        "decision",
+        "reasonCode",
+        "confirmationStatus",
+        "policyVersion",
+        "transactionId",
+        "createdAt"
+      ],
+      "properties": {
+        "eventId": { "$ref": "#/$defs/Uuid" },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "source": {
+          "type": "string",
+          "enum": ["API", "AGENT", "TOOL_GATEWAY", "AGENT_SHIELD", "LEDGER", "SYSTEM"]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "TURN_RECORDED",
+            "DRAFT_PREPARED",
+            "POLICY_EVALUATED",
+            "CONFIRMATION_FINALIZED",
+            "LEDGER_COMMITTED"
+          ]
+        },
+        "decision": {
+          "type": ["string", "null"],
+          "enum": ["ALLOW", "BLOCK", "REVIEW", null]
+        },
+        "reasonCode": { "type": ["string", "null"] },
+        "confirmationStatus": {
+          "type": ["string", "null"],
+          "enum": ["PENDING", "SUCCEEDED", "REJECTED", "FAILED", "EXPIRED", "CANCELLED", null]
+        },
+        "policyVersion": { "type": ["string", "null"] },
+        "transactionId": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "createdAt": { "$ref": "#/$defs/UtcDateTime" }
+      }
+    }
+  }
+}

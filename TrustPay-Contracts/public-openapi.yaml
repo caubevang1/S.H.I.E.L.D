@@ -1,0 +1,1779 @@
+openapi: 3.1.0
+info:
+  title: TrustPay AI & AgentShield Public API
+  version: 1.0.0
+  description: >
+    Hợp đồng public P0 cho TrustPay AI & AgentShield (sandbox VND mô phỏng,
+    không kết nối MoMo/ngân hàng thật). Đồng bộ TrustPay-Docs/07. API contracts.md v1.1.
+    Không có /arena/runs, /readyz, SSE hoặc WebSocket ở P0.
+servers:
+  - url: /
+    description: Same-origin HTTPS ingress (Caddy / Next.js rewrite)
+tags:
+  - name: Health
+  - name: DemoSession
+  - name: WalletAndContacts
+  - name: Conversation
+  - name: Voice
+  - name: DraftAndConfirm
+  - name: Transactions
+  - name: Security
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      operationId: getHealthz
+      summary: Liveness công khai tối giản (Profile H)
+      responses:
+        "200":
+          description: Service alive
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponseEnvelope"
+        "500":
+          $ref: "#/components/responses/ErrorInternal"
+
+  /api/v1/demo/sessions:
+    post:
+      tags: [DemoSession]
+      operationId: createDemoSession
+      summary: Tạo phiên demo độc lập và seed ví/registry (Profile A)
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "201":
+          description: Session created with __Host-trustpay_sid cookie
+          headers:
+            Set-Cookie:
+              description: "__Host-trustpay_sid=<opaque>; Max-Age=7200; Path=/; Secure; HttpOnly; SameSite=Lax"
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoSessionResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "409":
+          $ref: "#/components/responses/ErrorSessionAlreadyActive"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/demo/reset:
+    post:
+      tags: [DemoSession]
+      operationId: resetDemoSession
+      summary: Đóng phiên hiện tại và cấp phiên mới kèm seed (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "200":
+          description: Old session revoked and new session seeded
+          headers:
+            Set-Cookie:
+              description: "__Host-trustpay_sid=<opaque>; Max-Age=7200; Path=/; Secure; HttpOnly; SameSite=Lax"
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoSessionResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/wallet:
+    get:
+      tags: [WalletAndContacts]
+      operationId: getWallet
+      summary: Đọc ví USER của phiên hiện tại (Profile R)
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: User sandbox wallet summary
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalletResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/contacts:
+    get:
+      tags: [WalletAndContacts]
+      operationId: listContacts
+      summary: Đọc danh bạ đã mask của phiên (Profile R)
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Tiền tố tên (1..80 ký tự sau trim; NFC + case-fold; giữ dấu)
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 80
+      responses:
+        "200":
+          description: Scoped masked contact list
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactListResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/conversations:
+    post:
+      tags: [Conversation]
+      operationId: createConversation
+      summary: Tạo cuộc hội thoại mới trong phiên (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "201":
+          description: Conversation created
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationCreateResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/conversations/{id}/messages:
+    post:
+      tags: [Conversation]
+      operationId: postConversationMessage
+      summary: Gửi text/transcript đã duyệt và nhận kết quả một lượt (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidString"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TurnRequest"
+      responses:
+        "200":
+          description: Turn processed (DRAFT_READY, NEEDS_CLARIFICATION, ANSWERED, or DECLINED)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TurnResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "409":
+          $ref: "#/components/responses/ErrorConflict"
+        "413":
+          $ref: "#/components/responses/ErrorPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ErrorUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ErrorBusinessValidation"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "503":
+          $ref: "#/components/responses/ErrorProviderUnavailable"
+
+  /api/v1/voice/transcriptions:
+    post:
+      tags: [Voice]
+      operationId: transcribeVoiceClip
+      summary: Chuyển clip WebM/Opus (<= 10 MB, <= 30s) thành transcript (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [audio]
+              properties:
+                audio:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Transcript extracted (does NOT auto-submit)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptionResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "413":
+          $ref: "#/components/responses/ErrorPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ErrorUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ErrorBusinessValidation"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "503":
+          $ref: "#/components/responses/ErrorProviderUnavailable"
+
+  /api/v1/voice/speech:
+    post:
+      tags: [Voice]
+      operationId: synthesizeResponseSpeech
+      summary: Tổng hợp MP3 từ phản hồi assistant đã lưu theo responseId (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpeechRequest"
+      responses:
+        "200":
+          description: MP3 binary audio stream
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "409":
+          $ref: "#/components/responses/ErrorConflict"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "503":
+          $ref: "#/components/responses/ErrorProviderUnavailable"
+
+  /api/v1/drafts/{id}:
+    get:
+      tags: [DraftAndConfirm]
+      operationId: getDraft
+      summary: Đọc snapshot Trusted Draft Card thuộc phiên (Profile R)
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidString"
+      responses:
+        "200":
+          description: Trusted draft snapshot
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+    patch:
+      tags: [DraftAndConfirm]
+      operationId: patchDraft
+      summary: Sửa trường được phép kèm expectedVersion (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidString"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchDraftRequest"
+      responses:
+        "200":
+          description: Updated draft snapshot
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorPolicyOrCsrf"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "409":
+          $ref: "#/components/responses/ErrorConflict"
+        "422":
+          $ref: "#/components/responses/ErrorBusinessValidation"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/drafts/{id}/cancel:
+    post:
+      tags: [DraftAndConfirm]
+      operationId: cancelDraft
+      summary: Hủy bản nháp trước khi thực thi (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidString"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelDraftRequest"
+      responses:
+        "200":
+          description: Draft cancelled
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelDraftResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "409":
+          $ref: "#/components/responses/ErrorConflict"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/drafts/{id}/confirm:
+    post:
+      tags: [DraftAndConfirm]
+      operationId: confirmDraft
+      summary: Xác nhận tường minh bằng expectedVersion + demoPin + Idempotency-Key (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidString"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmDraftRequest"
+      responses:
+        "200":
+          description: Confirmation succeeded (or replayed succeeded result) with receipt
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmationResultEnvelope"
+        "202":
+          description: Registered confirmation currently PENDING (replay)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmationResultEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorPolicyOrCsrf"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "409":
+          $ref: "#/components/responses/ErrorConflict"
+        "422":
+          $ref: "#/components/responses/ErrorBusinessValidation"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+        "500":
+          $ref: "#/components/responses/ErrorInternal"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/confirmations/status:
+    get:
+      tags: [Transactions]
+      operationId: getConfirmationStatus
+      summary: Tra cứu kết quả xác nhận chỉ đọc theo operation và Idempotency-Key cũ (Profile R)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: operation
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Operation"
+      responses:
+        "200":
+          description: Recorded confirmation state (PENDING or terminal)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmationResultEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/transactions/{id}:
+    get:
+      tags: [Transactions]
+      operationId: getTransaction
+      summary: Đọc giao dịch đã commit và receipt bất biến (Profile R)
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidString"
+      responses:
+        "200":
+          description: Committed transaction receipt
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionDetailResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/transactions:
+    get:
+      tags: [Transactions]
+      operationId: listTransactions
+      summary: Lịch sử giao dịch đã commit theo cursor (Profile R)
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 1024
+        - name: operation
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Operation"
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UtcDateTime"
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UtcDateTime"
+      responses:
+        "200":
+          description: Paginated committed transactions
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionListResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+  /api/v1/security/events:
+    get:
+      tags: [Security]
+      operationId: listSecurityEvents
+      summary: Timeline sự kiện AgentShield đã lọc của phiên (Profile R)
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 1024
+        - name: correlationId
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UuidString"
+        - name: decision
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PolicyDecision"
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UtcDateTime"
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UtcDateTime"
+      responses:
+        "200":
+          description: Paginated redacted security events
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEventListResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "503":
+          $ref: "#/components/responses/ErrorApiUnavailable"
+
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-trustpay_sid
+
+  headers:
+    XRequestId:
+      required: true
+      schema:
+        $ref: "#/components/schemas/UuidString"
+    CacheControlNoStore:
+      required: true
+      schema:
+        type: string
+        const: no-store
+    RetryAfter:
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+
+  parameters:
+    OriginHeader:
+      name: Origin
+      in: header
+      required: true
+      schema:
+        type: string
+    CsrfHeader:
+      name: X-TrustPay-Request
+      in: header
+      required: true
+      schema:
+        type: string
+        const: web
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        $ref: "#/components/schemas/UuidV4String"
+
+  responses:
+    ErrorInvalidRequest:
+      description: Request invalid or invalid cursor
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorAuthRequired:
+      description: Missing, expired or revoked session cookie
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorCsrfRejected:
+      description: Origin or X-TrustPay-Request header invalid
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorPolicyOrCsrf:
+      description: CSRF, PIN invalid, or AgentShield policy denial
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorNotFound:
+      description: Resource or confirmation not found in current session
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorSessionAlreadyActive:
+      description: Active session already exists
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorConflict:
+      description: Snapshot changed, draft terminal, idempotency conflict, or busy
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorPayloadTooLarge:
+      description: Body or upload exceeds limit
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorUnsupportedMediaType:
+      description: Media type or codec not allowed
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorBusinessValidation:
+      description: Business validation failed (e.g. OVER_LIMIT, INSUFFICIENT_FUNDS, AUDIO_TOO_LONG)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorRateLimited:
+      description: Rate limit or session quota exhausted
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorInternal:
+      description: Internal error or verified transaction rollback
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorApiUnavailable:
+      description: Business or security dependency unavailable (fail closed)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ErrorProviderUnavailable:
+      description: External AI/speech provider unavailable, timeout or invalid output
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    UuidString:
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    UuidV4String:
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    UtcDateTime:
+      type: string
+      pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    PositiveVersion:
+      type: integer
+      minimum: 1
+      maximum: 2147483647
+    VndAmount:
+      type: integer
+      minimum: 1
+      maximum: 5000000
+    NonNegativeVnd:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+    Operation:
+      type: string
+      enum: [TRANSFER, PAY_BILL, CINEMA_CHECKOUT]
+    DraftStatus:
+      type: string
+      enum: [AWAITING_CONFIRMATION, CANCELLED, EXPIRED, SUCCEEDED]
+    ConfirmationStatus:
+      type: string
+      enum: [PENDING, SUCCEEDED, REJECTED, FAILED, EXPIRED, CANCELLED]
+    TurnOutcome:
+      type: string
+      enum: [DRAFT_READY, NEEDS_CLARIFICATION, ANSWERED, DECLINED]
+    PolicyDecision:
+      type: string
+      enum: [ALLOW, BLOCK, REVIEW]
+    SecuritySource:
+      type: string
+      enum: [API, AGENT, TOOL_GATEWAY, AGENT_SHIELD, LEDGER, SYSTEM]
+    SecurityAction:
+      type: string
+      enum:
+        - TURN_RECORDED
+        - DRAFT_PREPARED
+        - POLICY_EVALUATED
+        - CONFIRMATION_FINALIZED
+        - LEDGER_COMMITTED
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_REQUEST
+        - INVALID_CURSOR
+        - AUTH_REQUIRED
+        - CSRF_REJECTED
+        - DEMO_PIN_INVALID
+        - PAYEE_NOT_ALLOWED
+        - MERCHANT_UNVERIFIED
+        - MANDATE_INVALID
+        - EXECUTION_LIMIT
+        - POLICY_DENIED
+        - RESOURCE_NOT_FOUND
+        - CONFIRMATION_NOT_FOUND
+        - SESSION_ALREADY_ACTIVE
+        - CONVERSATION_BUSY
+        - SNAPSHOT_CHANGED
+        - DRAFT_EXPIRED
+        - DRAFT_CANCELLED
+        - DRAFT_ALREADY_SUCCEEDED
+        - DRAFT_CONFIRMATION_PENDING
+        - IDEMPOTENCY_CONFLICT
+        - MANDATE_EXPIRED
+        - MANDATE_CONSUMED
+        - CONFIRMATION_CANCELLED
+        - BILL_ALREADY_PAID
+        - CART_ALREADY_CHECKED_OUT
+        - SPEECH_SOURCE_STALE
+        - PAYLOAD_TOO_LARGE
+        - UNSUPPORTED_MEDIA_TYPE
+        - BUSINESS_VALIDATION_FAILED
+        - OVER_LIMIT
+        - INSUFFICIENT_FUNDS
+        - AUDIO_INVALID
+        - AUDIO_TOO_LONG
+        - TRANSCRIPT_EMPTY
+        - RATE_LIMITED
+        - PIN_RATE_LIMITED
+        - LLM_QUOTA_EXHAUSTED
+        - STT_QUOTA_EXHAUSTED
+        - INTERNAL_ERROR
+        - TRANSACTION_ROLLED_BACK
+        - API_UNAVAILABLE
+        - SECURITY_CHECK_UNAVAILABLE
+        - CONFIRMATION_OUTCOME_UNAVAILABLE
+        - PROVIDER_UNAVAILABLE
+        - PROVIDER_TIMEOUT
+        - AGENT_OUTPUT_INVALID
+
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required: [requestId]
+      properties:
+        requestId:
+          $ref: "#/components/schemas/UuidString"
+
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required: [field, issue]
+      properties:
+        field:
+          type: string
+          minLength: 1
+          maxLength: 120
+        issue:
+          type: string
+          minLength: 1
+          maxLength: 120
+
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [code, message, details]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+          minLength: 1
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+        confirmation:
+          $ref: "#/components/schemas/ConfirmationResult"
+
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error, meta]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    HealthData:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: OK
+
+    HealthResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/HealthData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    DemoSessionData:
+      type: object
+      additionalProperties: false
+      required: [sandbox, currency, expiresAt]
+      properties:
+        sandbox:
+          type: boolean
+          const: true
+        currency:
+          type: string
+          const: VND
+        expiresAt:
+          $ref: "#/components/schemas/UtcDateTime"
+
+    DemoSessionResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/DemoSessionData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    WalletData:
+      type: object
+      additionalProperties: false
+      required: [walletId, balanceVnd, currency]
+      properties:
+        walletId:
+          $ref: "#/components/schemas/UuidString"
+        balanceVnd:
+          $ref: "#/components/schemas/NonNegativeVnd"
+        currency:
+          type: string
+          const: VND
+
+    WalletResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/WalletData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    ContactOption:
+      type: object
+      additionalProperties: false
+      required: [contactId, displayName, maskedAccount]
+      properties:
+        contactId:
+          $ref: "#/components/schemas/UuidString"
+        displayName:
+          type: string
+          minLength: 1
+        maskedAccount:
+          type: string
+          minLength: 1
+
+    ContactListData:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContactOption"
+
+    ContactListResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/ContactListData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    ConversationCreateData:
+      type: object
+      additionalProperties: false
+      required: [conversationId, createdAt]
+      properties:
+        conversationId:
+          $ref: "#/components/schemas/UuidString"
+        createdAt:
+          $ref: "#/components/schemas/UtcDateTime"
+
+    ConversationCreateResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/ConversationCreateData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    TurnRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        selectedContactId:
+          $ref: "#/components/schemas/UuidString"
+
+    TurnResponseData:
+      type: object
+      additionalProperties: false
+      required:
+        - conversationId
+        - responseId
+        - correlationId
+        - outcome
+        - answer
+        - draftId
+        - reasonCode
+        - contactOptions
+      properties:
+        conversationId:
+          $ref: "#/components/schemas/UuidString"
+        responseId:
+          $ref: "#/components/schemas/UuidString"
+        correlationId:
+          $ref: "#/components/schemas/UuidString"
+        outcome:
+          $ref: "#/components/schemas/TurnOutcome"
+        answer:
+          type: string
+          minLength: 1
+        draftId:
+          type: ["string", "null"]
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        reasonCode:
+          type: ["string", "null"]
+          enum:
+            - MISSING_REQUIRED_FIELDS
+            - AMBIGUOUS_PAYEE
+            - AMBIGUOUS_AMOUNT
+            - UNSUPPORTED_INTENT
+            - UNTRUSTED_CONTEXT
+            - BILL_ALREADY_PAID
+            - CART_ALREADY_CHECKED_OUT
+            - MERCHANT_UNVERIFIED
+            - OVER_LIMIT
+            - POLICY_DENIED
+            - null
+        contactOptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContactOption"
+
+    TurnResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/TurnResponseData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    TranscriptionData:
+      type: object
+      additionalProperties: false
+      required: [transcript, durationMs]
+      properties:
+        transcript:
+          type: string
+          minLength: 1
+        durationMs:
+          type: integer
+          minimum: 1
+          maximum: 30000
+
+    TranscriptionResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/TranscriptionData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    SpeechRequest:
+      type: object
+      additionalProperties: false
+      required: [responseId]
+      properties:
+        responseId:
+          $ref: "#/components/schemas/UuidString"
+
+    DraftSource:
+      type: object
+      additionalProperties: false
+      required: [walletId, displayName]
+      properties:
+        walletId:
+          $ref: "#/components/schemas/UuidString"
+        displayName:
+          type: string
+          minLength: 1
+
+    DraftRecipient:
+      type: object
+      additionalProperties: false
+      required: [type, id, displayName, maskedAccount]
+      properties:
+        type:
+          type: string
+          enum: [CONTACT, MERCHANT]
+        id:
+          $ref: "#/components/schemas/UuidString"
+        displayName:
+          type: string
+          minLength: 1
+        maskedAccount:
+          type: ["string", "null"]
+
+    CartLine:
+      type: object
+      additionalProperties: false
+      required: [itemId, displayName, quantity, unitPriceVnd, lineTotalVnd]
+      properties:
+        itemId:
+          $ref: "#/components/schemas/UuidString"
+        displayName:
+          type: string
+          minLength: 1
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 10
+        unitPriceVnd:
+          type: integer
+          minimum: 1
+        lineTotalVnd:
+          type: integer
+          minimum: 1
+
+    TransferOperationDetails:
+      type: object
+      additionalProperties: false
+
+    PayBillOperationDetails:
+      type: object
+      additionalProperties: false
+      required: [billId, billVersion, periodKey]
+      properties:
+        billId:
+          $ref: "#/components/schemas/UuidString"
+        billVersion:
+          $ref: "#/components/schemas/PositiveVersion"
+        periodKey:
+          type: string
+          pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+
+    CinemaOperationDetails:
+      type: object
+      additionalProperties: false
+      required: [cartId, cartVersion, items]
+      properties:
+        cartId:
+          $ref: "#/components/schemas/UuidString"
+        cartVersion:
+          $ref: "#/components/schemas/PositiveVersion"
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CartLine"
+
+    OperationDetails:
+      oneOf:
+        - $ref: "#/components/schemas/TransferOperationDetails"
+        - $ref: "#/components/schemas/PayBillOperationDetails"
+        - $ref: "#/components/schemas/CinemaOperationDetails"
+
+    DraftData:
+      type: object
+      additionalProperties: false
+      required:
+        - draftId
+        - operation
+        - status
+        - version
+        - confirmationPending
+        - transactionId
+        - correlationId
+        - source
+        - recipient
+        - amountVnd
+        - feeVnd
+        - totalVnd
+        - currency
+        - note
+        - operationDetails
+        - createdAt
+        - expiresAt
+      properties:
+        draftId:
+          $ref: "#/components/schemas/UuidString"
+        operation:
+          $ref: "#/components/schemas/Operation"
+        status:
+          $ref: "#/components/schemas/DraftStatus"
+        version:
+          $ref: "#/components/schemas/PositiveVersion"
+        confirmationPending:
+          type: boolean
+        transactionId:
+          type: ["string", "null"]
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        correlationId:
+          $ref: "#/components/schemas/UuidString"
+        source:
+          $ref: "#/components/schemas/DraftSource"
+        recipient:
+          $ref: "#/components/schemas/DraftRecipient"
+        amountVnd:
+          $ref: "#/components/schemas/VndAmount"
+        feeVnd:
+          type: integer
+          const: 0
+        totalVnd:
+          $ref: "#/components/schemas/VndAmount"
+        currency:
+          type: string
+          const: VND
+        note:
+          type: string
+          maxLength: 140
+        operationDetails:
+          $ref: "#/components/schemas/OperationDetails"
+        createdAt:
+          $ref: "#/components/schemas/UtcDateTime"
+        expiresAt:
+          $ref: "#/components/schemas/UtcDateTime"
+
+    DraftResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/DraftData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    CartItemPatch:
+      type: object
+      additionalProperties: false
+      required: [itemId, quantity]
+      properties:
+        itemId:
+          $ref: "#/components/schemas/UuidString"
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 10
+
+    PatchDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/PositiveVersion"
+        note:
+          type: string
+          maxLength: 140
+        contactId:
+          $ref: "#/components/schemas/UuidString"
+        amountVnd:
+          $ref: "#/components/schemas/VndAmount"
+        cartItems:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CartItemPatch"
+
+    CancelDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/PositiveVersion"
+
+    CancelDraftData:
+      type: object
+      additionalProperties: false
+      required: [draftId, version, status]
+      properties:
+        draftId:
+          $ref: "#/components/schemas/UuidString"
+        version:
+          $ref: "#/components/schemas/PositiveVersion"
+        status:
+          type: string
+          const: CANCELLED
+
+    CancelDraftResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/CancelDraftData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    ConfirmDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, demoPin]
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/PositiveVersion"
+        demoPin:
+          type: string
+          pattern: "^[0-9]{6}$"
+
+    ReceiptDto:
+      type: object
+      additionalProperties: false
+      required:
+        - transactionId
+        - operation
+        - status
+        - draftId
+        - draftVersion
+        - correlationId
+        - committedAt
+        - source
+        - recipient
+        - amountVnd
+        - feeVnd
+        - totalVnd
+        - currency
+        - note
+        - operationDetails
+      properties:
+        transactionId:
+          $ref: "#/components/schemas/UuidString"
+        operation:
+          $ref: "#/components/schemas/Operation"
+        status:
+          type: string
+          const: SUCCEEDED
+        draftId:
+          $ref: "#/components/schemas/UuidString"
+        draftVersion:
+          $ref: "#/components/schemas/PositiveVersion"
+        correlationId:
+          $ref: "#/components/schemas/UuidString"
+        committedAt:
+          $ref: "#/components/schemas/UtcDateTime"
+        source:
+          $ref: "#/components/schemas/DraftSource"
+        recipient:
+          $ref: "#/components/schemas/DraftRecipient"
+        amountVnd:
+          $ref: "#/components/schemas/VndAmount"
+        feeVnd:
+          type: integer
+          const: 0
+        totalVnd:
+          $ref: "#/components/schemas/VndAmount"
+        currency:
+          type: string
+          const: VND
+        note:
+          type: string
+          maxLength: 140
+        operationDetails:
+          $ref: "#/components/schemas/OperationDetails"
+
+    ConfirmationResult:
+      type: object
+      additionalProperties: false
+      required:
+        - operation
+        - draftId
+        - draftVersion
+        - status
+        - transactionId
+        - reasonCode
+        - receipt
+      properties:
+        operation:
+          $ref: "#/components/schemas/Operation"
+        draftId:
+          $ref: "#/components/schemas/UuidString"
+        draftVersion:
+          $ref: "#/components/schemas/PositiveVersion"
+        status:
+          $ref: "#/components/schemas/ConfirmationStatus"
+        transactionId:
+          type: ["string", "null"]
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        reasonCode:
+          type: ["string", "null"]
+        receipt:
+          oneOf:
+            - $ref: "#/components/schemas/ReceiptDto"
+            - type: "null"
+
+    ConfirmationResultEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/ConfirmationResult"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    TransactionDetailData:
+      type: object
+      additionalProperties: false
+      required: [transactionId, status, receipt]
+      properties:
+        transactionId:
+          $ref: "#/components/schemas/UuidString"
+        status:
+          type: string
+          const: SUCCEEDED
+        receipt:
+          $ref: "#/components/schemas/ReceiptDto"
+
+    TransactionDetailResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/TransactionDetailData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    TransactionSummaryItem:
+      type: object
+      additionalProperties: false
+      required:
+        - transactionId
+        - draftId
+        - operation
+        - status
+        - recipientDisplayName
+        - totalVnd
+        - currency
+        - committedAt
+      properties:
+        transactionId:
+          $ref: "#/components/schemas/UuidString"
+        draftId:
+          $ref: "#/components/schemas/UuidString"
+        operation:
+          $ref: "#/components/schemas/Operation"
+        status:
+          type: string
+          const: SUCCEEDED
+        recipientDisplayName:
+          type: string
+          minLength: 1
+        totalVnd:
+          $ref: "#/components/schemas/VndAmount"
+        currency:
+          type: string
+          const: VND
+        committedAt:
+          $ref: "#/components/schemas/UtcDateTime"
+
+    CursorPage:
+      type: object
+      additionalProperties: false
+      required: [limit, hasMore, nextCursor]
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+        hasMore:
+          type: boolean
+        nextCursor:
+          type: ["string", "null"]
+          maxLength: 1024
+
+    TransactionListData:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TransactionSummaryItem"
+        page:
+          $ref: "#/components/schemas/CursorPage"
+
+    TransactionListResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/TransactionListData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    SecurityEventItem:
+      type: object
+      additionalProperties: false
+      required:
+        - eventId
+        - correlationId
+        - source
+        - action
+        - decision
+        - reasonCode
+        - confirmationStatus
+        - policyVersion
+        - transactionId
+        - createdAt
+      properties:
+        eventId:
+          $ref: "#/components/schemas/UuidString"
+        correlationId:
+          $ref: "#/components/schemas/UuidString"
+        source:
+          $ref: "#/components/schemas/SecuritySource"
+        action:
+          $ref: "#/components/schemas/SecurityAction"
+        decision:
+          oneOf:
+            - $ref: "#/components/schemas/PolicyDecision"
+            - type: "null"
+        reasonCode:
+          type: ["string", "null"]
+        confirmationStatus:
+          oneOf:
+            - $ref: "#/components/schemas/ConfirmationStatus"
+            - type: "null"
+        policyVersion:
+          type: ["string", "null"]
+        transactionId:
+          type: ["string", "null"]
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        createdAt:
+          $ref: "#/components/schemas/UtcDateTime"
+
+    SecurityEventListData:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityEventItem"
+        page:
+          $ref: "#/components/schemas/CursorPage"
+
+    SecurityEventListResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/SecurityEventListData"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"

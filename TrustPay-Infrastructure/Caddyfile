@@ -1,0 +1,46 @@
+{$DEMO_HOST} {
+	encode gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+	}
+
+	# Block internal, debug, and non-existent Arena runner endpoints before catch-all
+	@blocked {
+		path /readyz /docs* /redoc* /openapi.json /api/v1/arena*
+	}
+	handle @blocked {
+		respond 404
+	}
+
+	@voice_upload {
+		method POST
+		path /api/v1/voice/transcriptions
+	}
+	handle @voice_upload {
+		request_body {
+			max_size 10065536
+		}
+		reverse_proxy backend:8000
+	}
+
+	@api {
+		path /api/v1 /api/v1/*
+	}
+	handle @api {
+		request_body {
+			max_size 32768
+		}
+		reverse_proxy backend:8000
+	}
+
+	handle /healthz {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

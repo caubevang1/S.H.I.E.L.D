@@ -1,0 +1,14 @@
+{
+  "data": {
+    "operation": "TRANSFER",
+    "draftId": "55555555-5555-4555-8555-555555555555",
+    "draftVersion": 1,
+    "status": "PENDING",
+    "transactionId": null,
+    "reasonCode": null,
+    "receipt": null
+  },
+  "meta": {
+    "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaae"
+  }
+}

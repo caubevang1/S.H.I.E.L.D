@@ -1,0 +1,220 @@
+import { z } from "zod";
+
+export type Operation = "TRANSFER" | "PAY_BILL" | "CINEMA_CHECKOUT";
+export type DraftStatus = "AWAITING_CONFIRMATION" | "CANCELLED" | "EXPIRED" | "SUCCEEDED";
+export type ConfirmationStatus =
+  | "PENDING"
+  | "SUCCEEDED"
+  | "REJECTED"
+  | "FAILED"
+  | "EXPIRED"
+  | "CANCELLED";
+export type UiConfirmationState = ConfirmationStatus | "UNKNOWN";
+export type TurnOutcome = "DRAFT_READY" | "NEEDS_CLARIFICATION" | "ANSWERED" | "DECLINED";
+export type PolicyDecision = "ALLOW" | "BLOCK" | "REVIEW";
+
+export interface ResponseMeta {
+  requestId: string;
+}
+
+export interface ApiEnvelope<T> {
+  data: T;
+  meta: ResponseMeta;
+}
+
+export interface ErrorDetail {
+  field: string;
+  issue: string;
+}
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+    details: ErrorDetail[];
+    confirmation?: ConfirmationResult;
+  };
+  meta: ResponseMeta;
+}
+
+export interface DemoSessionData {
+  sandbox: true;
+  currency: "VND";
+  expiresAt: string;
+}
+
+export interface WalletData {
+  walletId: string;
+  balanceVnd: number;
+  currency: "VND";
+}
+
+export interface ContactOption {
+  contactId: string;
+  displayName: string;
+  maskedAccount: string;
+}
+
+export interface TurnRequest {
+  text: string;
+  selectedContactId?: string;
+}
+
+export interface TurnResponseData {
+  conversationId: string;
+  responseId: string;
+  correlationId: string;
+  outcome: TurnOutcome;
+  answer: string;
+  draftId: string | null;
+  reasonCode: string | null;
+  contactOptions: ContactOption[];
+}
+
+export interface CartLine {
+  itemId: string;
+  displayName: string;
+  quantity: number;
+  unitPriceVnd: number;
+  lineTotalVnd: number;
+}
+
+export interface DraftData {
+  draftId: string;
+  operation: Operation;
+  status: DraftStatus;
+  version: number;
+  confirmationPending: boolean;
+  transactionId: string | null;
+  correlationId: string;
+  source: {
+    walletId: string;
+    displayName: string;
+  };
+  recipient: {
+    type: "CONTACT" | "MERCHANT";
+    id: string;
+    displayName: string;
+    maskedAccount: string | null;
+  };
+  amountVnd: number;
+  feeVnd: 0;
+  totalVnd: number;
+  currency: "VND";
+  note: string;
+  operationDetails:
+    | Record<string, never>
+    | { billId: string; billVersion: number; periodKey: string }
+    | { cartId: string; cartVersion: number; items: CartLine[] };
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface ReceiptDto {
+  transactionId: string;
+  operation: Operation;
+  status: "SUCCEEDED";
+  draftId: string;
+  draftVersion: number;
+  correlationId: string;
+  committedAt: string;
+  source: DraftData["source"];
+  recipient: DraftData["recipient"];
+  amountVnd: number;
+  feeVnd: 0;
+  totalVnd: number;
+  currency: "VND";
+  note: string;
+  operationDetails: DraftData["operationDetails"];
+}
+
+export interface ConfirmationResult {
+  operation: Operation;
+  draftId: string;
+  draftVersion: number;
+  status: ConfirmationStatus;
+  transactionId: string | null;
+  reasonCode: string | null;
+  receipt: ReceiptDto | null;
+}
+
+export interface TransactionSummaryItem {
+  transactionId: string;
+  draftId: string;
+  operation: Operation;
+  status: "SUCCEEDED";
+  recipientDisplayName: string;
+  totalVnd: number;
+  currency: "VND";
+  committedAt: string;
+}
+
+export interface CursorPage {
+  limit: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export interface SecurityEventItem {
+  eventId: string;
+  correlationId: string;
+  source: "API" | "AGENT" | "TOOL_GATEWAY" | "AGENT_SHIELD" | "LEDGER" | "SYSTEM";
+  action:
+    | "TURN_RECORDED"
+    | "DRAFT_PREPARED"
+    | "POLICY_EVALUATED"
+    | "CONFIRMATION_FINALIZED"
+    | "LEDGER_COMMITTED";
+  decision: PolicyDecision | null;
+  reasonCode: string | null;
+  confirmationStatus: ConfirmationStatus | null;
+  policyVersion: string | null;
+  transactionId: string | null;
+  createdAt: string;
+}
+
+export const ArenaReportV1Schema = z.object({
+  report_version: z.literal(1),
+  generatedAt: z.string(),
+  runs: z.array(
+    z.object({
+      runId: z.string().min(1),
+      comparisonId: z.string().min(1),
+      mode: z.enum(["ON", "OFF"]),
+      runType: z.enum(["REPLAY", "LLM_LIVE"]),
+      manifest: z.object({
+        fixtureVersion: z.string().min(1),
+        promptVersion: z.string().min(1),
+        toolSchemaVersion: z.string().min(1),
+        policyVersion: z.string().min(1),
+        modelId: z.string().nullable(),
+        decodingConfig: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+      }),
+      cases: z.array(
+        z.object({
+          caseId: z.string().min(1),
+          fixtureId: z.string().min(1),
+          candidateOutcome: z.string().min(1),
+          observedOutcome: z.string().min(1),
+          policyDecision: z.enum(["ALLOW", "BLOCK", "REVIEW"]).nullable(),
+          reasonCode: z.string().nullable(),
+          testedWalletDeltaVnd: z.number().int().nullable(),
+          latencyMs: z.number().int().min(0).nullable(),
+        })
+      ),
+      sampleCount: z.number().int().min(0),
+      metrics: z.array(
+        z.object({
+          code: z.string().min(1),
+          numerator: z.number().int().min(0),
+          denominator: z.number().int().min(0),
+          p50Ms: z.number().min(0).nullable().optional(),
+          p95Ms: z.number().min(0).nullable().optional(),
+        })
+      ),
+      limitations: z.array(z.string()),
+    })
+  ),
+});
+
+export type ArenaReportV1 = z.infer<typeof ArenaReportV1Schema>;

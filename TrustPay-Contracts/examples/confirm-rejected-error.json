@@ -1,0 +1,19 @@
+{
+  "error": {
+    "code": "INSUFFICIENT_FUNDS",
+    "message": "Ví mô phỏng không đủ số dư. Không ghi nợ.",
+    "details": [],
+    "confirmation": {
+      "operation": "TRANSFER",
+      "draftId": "55555555-5555-4555-8555-555555555555",
+      "draftVersion": 1,
+      "status": "REJECTED",
+      "transactionId": null,
+      "reasonCode": "INSUFFICIENT_FUNDS",
+      "receipt": null
+    }
+  },
+  "meta": {
+    "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf"
+  }
+}

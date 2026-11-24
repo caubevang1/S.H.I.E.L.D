@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trustpay.local/schemas/confirmation.v1.schema.json",
+  "title": "TrustPay Confirmation & Receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["data", "meta"],
+  "properties": {
+    "data": { "$ref": "#/$defs/ConfirmationResult" },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId"],
+      "properties": {
+        "requestId": { "$ref": "#/$defs/Uuid" }
+      }
+    }
+  },
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "UtcDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "ReceiptDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transactionId",
+        "operation",
+        "status",
+        "draftId",
+        "draftVersion",
+        "correlationId",
+        "committedAt",
+        "source",
+        "recipient",
+        "amountVnd",
+        "feeVnd",
+        "totalVnd",
+        "currency",
+        "note",
+        "operationDetails"
+      ],
+      "properties": {
+        "transactionId": { "$ref": "#/$defs/Uuid" },
+        "operation": { "type": "string", "enum": ["TRANSFER", "PAY_BILL", "CINEMA_CHECKOUT"] },
+        "status": { "type": "string", "const": "SUCCEEDED" },
+        "draftId": { "$ref": "#/$defs/Uuid" },
+        "draftVersion": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "committedAt": { "$ref": "#/$defs/UtcDateTime" },
+        "source": { "$ref": "https://trustpay.local/schemas/draft.v1.schema.json#/$defs/DraftSource" },
+        "recipient": { "$ref": "https://trustpay.local/schemas/draft.v1.schema.json#/$defs/DraftRecipient" },
+        "amountVnd": { "type": "integer", "minimum": 1, "maximum": 5000000 },
+        "feeVnd": { "type": "integer", "const": 0 },
+        "totalVnd": { "type": "integer", "minimum": 1, "maximum": 5000000 },
+        "currency": { "type": "string", "const": "VND" },
+        "note": { "type": "string", "maxLength": 140 },
+        "operationDetails": { "$ref": "https://trustpay.local/schemas/draft.v1.schema.json#/$defs/OperationDetails" }
+      }
+    },
+    "ConfirmationResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "draftId",
+        "draftVersion",
+        "status",
+        "transactionId",
+        "reasonCode",
+        "receipt"
+      ],
+      "properties": {
+        "operation": { "type": "string", "enum": ["TRANSFER", "PAY_BILL", "CINEMA_CHECKOUT"] },
+        "draftId": { "$ref": "#/$defs/Uuid" },
+        "draftVersion": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "SUCCEEDED", "REJECTED", "FAILED", "EXPIRED", "CANCELLED"]
+        },
+        "transactionId": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "reasonCode": { "type": ["string", "null"] },
+        "receipt": {
+          "oneOf": [
+            { "$ref": "#/$defs/ReceiptDto" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "SUCCEEDED" } } },
+          "then": {
+            "properties": {
+              "transactionId": { "type": "string" },
+              "reasonCode": { "const": null },
+              "receipt": { "$ref": "#/$defs/ReceiptDto" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "status": { "const": "PENDING" } } },
+          "then": {
+            "properties": {
+              "transactionId": { "const": null },
+              "reasonCode": { "const": null },
+              "receipt": { "const": null }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "status": { "enum": ["REJECTED", "FAILED", "EXPIRED", "CANCELLED"] } } },
+          "then": {
+            "properties": {
+              "transactionId": { "const": null },
+              "reasonCode": { "type": "string", "minLength": 1 },
+              "receipt": { "const": null }
+            }
+          }
+        }
+      ]
+    },
+    "ConfirmDraftRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedVersion", "demoPin"],
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "demoPin": { "type": "string", "pattern": "^[0-9]{6}$" }
+      }
+    }
+  }
+}

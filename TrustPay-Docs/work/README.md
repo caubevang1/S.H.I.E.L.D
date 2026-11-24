@@ -6,8 +6,8 @@ Thư mục này tổng hợp việc đã làm, bằng chứng, việc đang vư�
 
 | Ngày | Mốc theo kế hoạch | Nội dung |
 |---|---|---|
-| [Day 1 — 24/11/2026](day1/README.md) | M0 — Scope & PoC | Bộ tài liệu nền, các đầu việc còn mở và bàn giao M1. |
-| Day 2 — 25/11/2026 | M1 — Foundations | Thư mục `day2/` đã có; thêm `README.md` khi bắt đầu ghi nhận công việc. |
+| [Day 1 — 24/11/2026](day1/README.md) | M0 — Scope & PoC | Bộ tài liệu nền, PoC M0 đạt 6/6 và bàn giao M1. |
+| [Day 2 — 25/11/2026](day2/README.md) | M1 — Foundations | Hoàn thiện thiết kế mục 12–13, đồng bộ SSOT và checklist khởi động M1 (`M1-01`–`M1-08`). |
 
 Mốc trong bảng là kế hoạch, không phải trạng thái nghiệm thu. Đối chiếu [Master Timeline](../14.%20Master%20timelines.md) và [Resource & Staffing Plan](../15.%20Resource%20%26%20Staffing%20Plan.md) khi chuyển mốc hoặc đổi người phụ trách.
 

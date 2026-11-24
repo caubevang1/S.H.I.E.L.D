@@ -2,7 +2,21 @@
 
 Đây là điểm bắt đầu để đọc và cập nhật tài liệu **TrustPay AI**, trợ lý giao dịch tiếng Việt qua chat và push-to-talk. AI làm rõ ý định và đề xuất bản nháp; người dùng xem lại và xác nhận; backend dùng **AgentShield** để kiểm quyền trước khi ghi sổ. Bản demo chỉ sử dụng ví và tiền mô phỏng, không kết nối hệ thống thanh toán thật.
 
-**Cập nhật:** 24/11/2026. Bộ tài liệu mô tả phạm vi, thiết kế và kế hoạch P0; có tài liệu không đồng nghĩa đã triển khai hoặc đã nghiệm thu. **Mục 12 và 13 đang chờ thiết kế, dự kiến bổ sung ngày 25/11/2026.**
+**Cập nhật:** 25/11/2026. Bộ tài liệu mô tả đầy đủ phạm vi, thiết kế và kế hoạch P0 (15/15 mục đã hoàn thiện thiết kế; PoC M0 đạt 6/6 cục bộ theo [M0-08](work/day1/M0-08.md)). Có tài liệu không đồng nghĩa toàn bộ hệ thống đã triển khai hoặc đã nghiệm thu.
+
+## Bản đồ thư mục Monorepo chuẩn
+
+Các tài liệu sớm (SOW §15) dùng tên thư mục rút gọn (`backend/`, `frontend/`, `contracts/`, `security-arena/`, `datasets/`). **Khi triển khai code từ M1 trở đi, bắt buộc dùng đúng tên thư mục `TrustPay-*` sau:**
+
+| Thư mục trong repo | Tương ứng SOW §15 | Nội dung |
+|---|---|---|
+| `TrustPay-Docs/` | `docs/` | Bộ tài liệu 01–15 và nhật ký `work/` |
+| `TrustPay-Contracts/` | `contracts/` | `public-openapi.yaml`, `schemas/` |
+| `TrustPay-Backend/` | `backend/` | FastAPI Modular Monolith, Alembic migrations, tests, `poc/` |
+| `TrustPay-Frontend/` | `frontend/` | Next.js 16 (Shadcn Fintech base), Playwright E2E |
+| `TrustPay-Infrastructure/` | `infrastructure/` | Compose demo, Caddyfile, backup/restore, hạ tầng Arena M0 (`arena/`) |
+| `TrustPay-Arena/` | `security-arena/` | Runner ON/OFF cô lập (tách khỏi image/code protected backend) |
+| `TrustPay-Datasets/` | `datasets/` | Fixture demo, bộ held-out AI 20+10, nhãn voice 12–20 clip, bộ Arena 30+10 |
 
 ## Đọc theo việc cần làm
 
@@ -10,7 +24,7 @@
 |---|---|
 | Nắm mục tiêu, phạm vi demo và tiêu chí nghiệm thu | [01 — SOW](01.%20SOW.md) → [02 — BRD](02.%20BRD.md) → [03 — SRS](03.%20SRS.md) |
 | Triển khai backend, giao dịch và API | [06 — Kiến trúc](06.%20System%20architecture.md) → [04 — CSDL](04.%20Database%20design%20%26%20analysis.md) → [07 — API Contracts](07.%20API%20contracts.md) → [10 — Bảo mật](10.%20Security%20Design%20%26%20Threat%20Model.md) |
-| Làm frontend, chat hoặc voice | [07 — API Contracts](07.%20API%20contracts.md) → [08 — Frontend Guide](08.%20Frontend%20development%20guide.md). Trong khi chờ mục 12/13, xem thêm mục 06 §06.3–§06.4 và mục 07 §5.3–§5.4. |
+| Làm AI Agent, chat, frontend hoặc voice | [12 — AI Agent Design](12.%20AI%20Agent%20Design.md) → [13 — Voice Interaction Design](13.%20Voice%20Interaction%20Design.md) → [07 — API Contracts](07.%20API%20contracts.md) → [08 — Frontend Guide](08.%20Frontend%20development%20guide.md). |
 | Kiểm thử, chuẩn bị release hoặc vận hành demo | [11 — Testing & Evaluation](11.%20Testing%20%26%20Evaluation%20Strategy.md) → [09 — Deployment](09.%20Deployment%20infrastructure.md) → [14 — Timeline](14.%20Master%20timelines.md) |
 | Xem ai phụ trách và khi nào cần bàn giao | [14 — Timeline](14.%20Master%20timelines.md) → [15 — Staffing](15.%20Resource%20%26%20Staffing%20Plan.md) |
 
@@ -29,8 +43,8 @@
 | [09. Deployment Infrastructure](09.%20Deployment%20infrastructure.md) | Môi trường, CI/CD, HTTPS, rollout, backup/restore, rollback và đóng demo. |
 | [10. Security Design & Threat Model](10.%20Security%20Design%20%26%20Threat%20Model.md) | Ranh giới tin cậy, đe dọa `T-*`, kiểm soát AgentShield và cổng an toàn. |
 | [11. Testing & Evaluation Strategy](11.%20Testing%20%26%20Evaluation%20Strategy.md) | Ma trận VT/AC, kiểm thử ghi sổ, đánh giá AI/voice, Arena, độ trễ và bằng chứng Go/No-go. |
-| [12. AI Agent Design](12.%20AI%20Agent%20Design.md) | **Chờ thiết kế.** Tạm đọc SOW §8, Kiến trúc §06.3 và API Contracts §5.3, §7. |
-| [13. Voice Interaction Design](13.%20Voice%20Interaction%20Design.md) | **Chờ thiết kế.** Tạm đọc Kiến trúc §06.3–§06.4, API Contracts §5.4 và Frontend Guide §8. |
+| [12. AI Agent Design](12.%20AI%20Agent%20Design.md) | Kiến trúc Hybrid Guarded LangGraph, strict Pydantic v2 schemas, 8-tool gateway, provenance, Privacy Guardian, tích hợp Gemini (`gemini-4-hydrogen` final / `gemini-3.5-flash-lite` PoC) và thiết kế Arena/đánh giá. |
+| [13. Voice Interaction Design](13.%20Voice%20Interaction%20Design.md) | Luồng push-to-talk 8 trạng thái, `revision` guard chống race STT, đường ống kiểm định EBML/`ffprobe` WebM/Opus, TTS theo `responseId` chuẩn hóa số tiền & SSML escaping, fallback text và giao thức đánh giá voice. |
 | [14. Master Timeline](14.%20Master%20timelines.md) | Đường găng, điều kiện qua từng mốc, quy tắc thu gọn và lịch nộp. |
 | [15. Resource & Staffing Plan](15.%20Resource%20%26%20Staffing%20Plan.md) | Phân công đề xuất, năng lực, dự phòng, quyền truy cập và bàn giao. |
 

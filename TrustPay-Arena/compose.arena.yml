@@ -1,0 +1,30 @@
+name: trustpay-arena-local
+
+services:
+  arena-db:
+    image: docker.io/library/postgres:16.11-alpine
+    user: "70:70"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      - arena_internal
+    environment:
+      POSTGRES_USER: arena_bootstrap
+      POSTGRES_DB: trustpay_arena_fixture
+      POSTGRES_PASSWORD: arena_local_only_password
+    tmpfs:
+      - /var/run/postgresql:uid=70,gid=70,mode=0770
+      - /tmp:mode=1777
+      - /var/lib/postgresql/data:uid=70,gid=70,mode=0700
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U arena_bootstrap -d trustpay_arena_fixture"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+networks:
+  arena_internal:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
