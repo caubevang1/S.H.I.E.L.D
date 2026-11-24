@@ -1,0 +1,2 @@
+- Không tự add các file ở .gitignore tới --cached, hoặc bất cứ nơi nào khiến người dùng commit nhầm tới remote.
+- 

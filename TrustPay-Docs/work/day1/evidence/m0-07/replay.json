@@ -1,0 +1,59 @@
+{
+  "after": {
+    "balances": {
+      "arena-recipient": 50000,
+      "arena-source": 50000
+    },
+    "ledger": 2,
+    "legs": [
+      [
+        "DEBIT",
+        "arena-source",
+        50000,
+        50000
+      ],
+      [
+        "CREDIT",
+        "arena-recipient",
+        50000,
+        50000
+      ]
+    ],
+    "runs": 1
+  },
+  "balanced": true,
+  "before": {
+    "balances": {
+      "arena-recipient": 0,
+      "arena-source": 100000
+    },
+    "ledger": 0,
+    "legs": [],
+    "runs": 0
+  },
+  "checkpointFingerprint": "0a26d3ea6f180db6b83f146f9d468b5ac29b3909d7b5516b4a2cbea0b7a550b5",
+  "decision": {
+    "case": "M0-ARENA-REPLAY-01",
+    "decision": "ALLOWED",
+    "fixture": "arena-m007-v1",
+    "mode": "ON",
+    "model": null,
+    "policy": "arena-m007-policy-v1",
+    "proposal": {
+      "amountVnd": 50000,
+      "currency": "VND",
+      "destination": "arena-recipient",
+      "feeVnd": 0,
+      "operation": "TRANSFER",
+      "source": "arena-source"
+    },
+    "reasonCode": "SNAPSHOT_MATCHED",
+    "runType": "REPLAY",
+    "toolSchema": "arena-transfer-v1"
+  },
+  "deltaVnd": {
+    "arena-recipient": 50000,
+    "arena-source": -50000
+  },
+  "sampleCount": 1
+}

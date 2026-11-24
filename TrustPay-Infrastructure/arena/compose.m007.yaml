@@ -1,0 +1,79 @@
+services:
+  db:
+    image: docker.io/library/postgres@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+    pull_policy: never
+    user: "70:70"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    dns: [127.0.0.1]
+    networks: [arena]
+    environment:
+      POSTGRES_USER: arena_bootstrap
+      POSTGRES_DB: trustpay_arena_m007
+      POSTGRES_PASSWORD_FILE: /run/secrets/bootstrap_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=trust
+      ARENA_CONFIG_SHA: ${ARENA_CONFIG_SHA:?Use the M0-07 checkpoint tool}
+    command: [postgres, -c, log_min_error_statement=panic, -c, log_parameter_max_length_on_error=0, -c, log_error_verbosity=terse]
+    secrets: [bootstrap_password, runtime_password]
+    tmpfs:
+      - /var/run/postgresql:uid=70,gid=70,mode=0770
+      - /tmp:mode=1777
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./schema.sql
+        target: /docker-entrypoint-initdb.d/001-schema.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./fixture.sql
+        target: /docker-entrypoint-initdb.d/002-fixture.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, pg_isready, -h, "127.0.0.1", -U, arena_bootstrap, -d, trustpay_arena_m007]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  runner:
+    image: docker.io/library/postgres@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+    pull_policy: never
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    dns: [127.0.0.1]
+    networks: [arena]
+    entrypoint: [sh, /arena/runner.sh]
+    command: [checkpoint]
+    secrets: [runtime_password]
+    tmpfs:
+      - /var/lib/postgresql/data:size=1m,mode=0700,uid=65534,gid=65534
+    volumes:
+      - type: bind
+        source: ./runner.sh
+        target: /arena/runner.sh
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  arena:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+
+volumes:
+  db_data:
+
+secrets:
+  bootstrap_password:
+    file: ${ARENA_STATE_DIR:?Use the M0-07 checkpoint tool}/bootstrap_password
+  runtime_password:
+    file: ${ARENA_STATE_DIR:?Use the M0-07 checkpoint tool}/runtime_password

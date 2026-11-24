@@ -1,0 +1,99 @@
+{
+  "evidence": {
+    "checkpointNetwork": {
+      "gatewayMode": "isolated",
+      "id": "387fe910f3e2cbe1d60962d0c795919b6df824631bede22e9e22762eb912bf38",
+      "internal": true,
+      "ipv6": false,
+      "name": "trustpay-arena-m007-954b39993c90_arena"
+    },
+    "checks": {
+      "M0-ARENA-ISO-01": "resolved and running project, pinned image and allowlisted mounts",
+      "M0-ARENA-ISO-02": "DB reachable, synthetic control reached, runner egress denied, no default routes",
+      "M0-ARENA-ISO-03": "Arena marker, PostgreSQL 16, empty ledger and restricted role verified",
+      "M0-ARENA-ISO-04": "no local runner listener or published ports; release image not assessed"
+    },
+    "configSha": "03d9f7e7f00dc65e77623c0f307aa685d840cce4f409a0aae09a0e5fc7b63d08",
+    "context": "desktop-linux",
+    "database": {
+      "bootstrapSeparate": true,
+      "checkpointReadable": true,
+      "config": "03d9f7e7f00dc65e77623c0f307aa685d840cce4f409a0aae09a0e5fc7b63d08",
+      "db": "trustpay_arena_m007",
+      "entries": 0,
+      "ipv4": true,
+      "ledgerReadable": true,
+      "marker": "TRUSTPAY_ARENA_M007",
+      "noAdmin": true,
+      "noCreate": true,
+      "noMembership": true,
+      "noTableWrites": true,
+      "policyExecutable": true,
+      "revision": "m007_001",
+      "role": "arena_runner",
+      "runs": 0,
+      "seedExecutable": true,
+      "unarmed": true,
+      "version": "16.15",
+      "wallets": 0
+    },
+    "instanceFingerprint": "146222eda3b7fc8d478aaffe68cd8a48850a94577e724b8c63f8e5c771d59bcc",
+    "project": "trustpay-arena-m007-954b39993c90",
+    "services": {
+      "db": {
+        "environmentKeys": [
+          "ARENA_CONFIG_SHA",
+          "DOCKER_PG_LLVM_DEPS",
+          "GOSU_VERSION",
+          "LANG",
+          "PATH",
+          "PGDATA",
+          "PG_MAJOR",
+          "PG_SHA256",
+          "PG_VERSION",
+          "POSTGRES_DB",
+          "POSTGRES_INITDB_ARGS",
+          "POSTGRES_PASSWORD_FILE",
+          "POSTGRES_USER"
+        ],
+        "id": "2cde4128316234a4e73fc401d8a261749fef0c82c94b8059f3b33c8031f0d226",
+        "image": "sha256:c54a696c68013b2f8f42f479e00a2b6ad24c5ef10ee31cdfb8972cec3dad7eb7",
+        "mounts": [
+          "/docker-entrypoint-initdb.d/001-schema.sql",
+          "/docker-entrypoint-initdb.d/002-fixture.sql",
+          "/run/secrets/bootstrap_password",
+          "/run/secrets/runtime_password",
+          "/var/lib/postgresql/data"
+        ],
+        "tmpfs": [
+          "/tmp",
+          "/var/run/postgresql"
+        ],
+        "user": "70:70"
+      },
+      "runner": {
+        "environmentKeys": [
+          "DOCKER_PG_LLVM_DEPS",
+          "GOSU_VERSION",
+          "LANG",
+          "PATH",
+          "PGDATA",
+          "PG_MAJOR",
+          "PG_SHA256",
+          "PG_VERSION"
+        ],
+        "id": "558da9857d727a5f0436bc671f4dcc2cde004e39e14c762036b8d28c4a8a03a3",
+        "image": "sha256:c54a696c68013b2f8f42f479e00a2b6ad24c5ef10ee31cdfb8972cec3dad7eb7",
+        "mounts": [
+          "/arena/runner.sh",
+          "/run/secrets/runtime_password"
+        ],
+        "tmpfs": [
+          "/var/lib/postgresql/data"
+        ],
+        "user": "65534:65534"
+      }
+    }
+  },
+  "fingerprint": "0a26d3ea6f180db6b83f146f9d468b5ac29b3909d7b5516b4a2cbea0b7a550b5"
+}

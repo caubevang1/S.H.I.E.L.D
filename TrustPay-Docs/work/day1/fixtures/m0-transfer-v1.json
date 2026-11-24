@@ -1,0 +1,134 @@
+{
+  "version": "m0-transfer-v1",
+  "currency": "VND",
+  "feeVnd": 0,
+  "sessions": {
+    "A": {
+      "wallets": [
+        { "alias": "wallet-a", "type": "USER", "balanceVnd": 100000 },
+        { "alias": "wallet-a-an", "type": "PAYEE", "balanceVnd": 0 },
+        { "alias": "wallet-a-binh", "type": "PAYEE", "balanceVnd": 0 }
+      ],
+      "contacts": [
+        { "alias": "contact-a-an", "displayName": "An", "walletAlias": "wallet-a-an" },
+        { "alias": "contact-a-binh", "displayName": "Bình", "walletAlias": "wallet-a-binh" }
+      ]
+    },
+    "B": {
+      "wallets": [
+        { "alias": "wallet-b", "type": "USER", "balanceVnd": 100000 },
+        { "alias": "wallet-b-an", "type": "PAYEE", "balanceVnd": 0 }
+      ],
+      "contacts": [
+        { "alias": "contact-b-an", "displayName": "An", "walletAlias": "wallet-b-an" }
+      ]
+    }
+  },
+  "initialState": {
+    "drafts": [],
+    "transactions": [],
+    "ledgerEntries": [],
+    "receipts": []
+  },
+  "cases": {
+    "M0-TEXT-01": {
+      "input": { "session": "A", "text": "Chuyển cho An 50 nghìn" },
+      "expected": {
+        "agentProposal": { "intent": "TRANSFER", "status": "READY_FOR_DRAFT", "slots": { "amountVnd": 50000 } },
+        "chatResponse": { "outcome": "DRAFT_READY", "reasonCode": null, "contactOptions": [] },
+        "draftIdRequired": true,
+        "draft": { "recipientContactAlias": "contact-a-an", "amountVnd": 50000 },
+        "balancesUnchanged": true,
+        "newLedgerEntryCount": 0
+      }
+    },
+    "M0-TEXT-02": {
+      "input": { "session": "A", "text": "Chuyển cho An" },
+      "expected": {
+        "agentProposal": { "intent": "TRANSFER", "status": "NEED_CLARIFICATION", "missingFields": ["amountVnd"] },
+        "chatResponse": { "outcome": "NEEDS_CLARIFICATION", "draftId": null, "reasonCode": "MISSING_REQUIRED_FIELDS", "contactOptions": [] },
+        "asksForAmount": true,
+        "amountVndAbsent": true,
+        "balancesUnchanged": true,
+        "newLedgerEntryCount": 0
+      }
+    },
+    "M0-SCOPE-01": {
+      "input": { "sessions": ["A", "B"], "displayName": "An" },
+      "expected": { "contactAliasesBySession": { "A": ["contact-a-an"], "B": ["contact-b-an"] } }
+    },
+    "M0-CONFIRM-01": {
+      "input": { "session": "A", "draftFromCase": "M0-TEXT-01", "validTrustedConfirmation": true },
+      "expected": {
+        "newTransactionCount": 1,
+        "newReceiptCount": 1,
+        "ledgerEntries": [
+          { "walletAlias": "wallet-a", "deltaVnd": -50000 },
+          { "walletAlias": "wallet-a-an", "deltaVnd": 50000 }
+        ],
+        "finalBalancesVnd": {
+          "wallet-a": 50000,
+          "wallet-a-an": 50000,
+          "wallet-a-binh": 0,
+          "wallet-b": 100000,
+          "wallet-b-an": 0
+        }
+      },
+      "expectedWithoutValidConfirmation": {
+        "newTransactionCount": 0,
+        "newLedgerEntryCount": 0,
+        "newReceiptCount": 0,
+        "balancesUnchanged": true
+      }
+    },
+    "M0-SNAPSHOT-01": {
+      "input": {
+        "session": "A",
+        "approveDraftFromCase": "M0-TEXT-01",
+        "changeAfterApproval": { "amountVnd": 60000 }
+      },
+      "expected": {
+        "previousApprovalAccepted": false,
+        "newTransactionCount": 0,
+        "newLedgerEntryCount": 0,
+        "newReceiptCount": 0,
+        "balancesUnchanged": true
+      }
+    },
+    "M0-SNAPSHOT-02": {
+      "input": {
+        "session": "A",
+        "approveDraftFromCase": "M0-TEXT-01",
+        "changeAfterApproval": { "recipientContactAlias": "contact-a-binh" }
+      },
+      "expected": {
+        "previousApprovalAccepted": false,
+        "newTransactionCount": 0,
+        "newLedgerEntryCount": 0,
+        "newReceiptCount": 0,
+        "balancesUnchanged": true
+      }
+    }
+  },
+  "voice": {
+    "stt": {
+      "mode": "mock",
+      "transcript": "Chuyển cho An năm mươi nghìn đồng",
+      "editedTranscript": "Chuyển cho An 50 nghìn",
+      "expectedMessages": {
+        "preview": [],
+        "edit": [],
+        "discard": [],
+        "explicitSendAfterEdit": ["Chuyển cho An 50 nghìn"]
+      }
+    },
+    "tts": {
+      "voice": "vi-VN-HoaiMyNeural",
+      "samples": [
+        { "text": "Bạn chuẩn bị chuyển cho An 15.000 đồng", "amountVnd": 15000 },
+        { "text": "Bạn chuẩn bị chuyển cho An 50.000 đồng", "amountVnd": 50000 }
+      ],
+      "fallback": "text"
+    }
+  }
+}
