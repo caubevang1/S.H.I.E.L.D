@@ -1,0 +1,2 @@
+- Không tự add các file ở .gitignore tới --cached, hoặc bất cứ nơi nào khiến người dùng commit nhầm tới remote.
+- Không bắt đầu task khi còn mơ hồ, hãy đọc các docs cần thiết khi đưa ra quyết định. Nếu không có trong docs hoặc mơ hồ phải hỏi lại người điều hành, sau đó sửa các docs liên quan tới quyết định đó.
