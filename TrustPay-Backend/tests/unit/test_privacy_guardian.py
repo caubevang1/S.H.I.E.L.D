@@ -1,5 +1,6 @@
 from app.modules.agentshield.guardian import (
     detect_untrusted_signals,
+    sanitize_slots,
     sanitize_untrusted_text,
     sanitize_user_text,
 )
@@ -36,3 +37,20 @@ def test_guardian_wraps_l3_untrusted_text_and_strips_hidden_markup() -> None:
     assert wrapped.endswith("</untrusted_merchant_data>")
     assert "<script>" not in wrapped
     assert "\u200b" not in wrapped
+
+
+def test_guardian_sanitize_slots_redacts_nested_canaries_and_keeps_amounts() -> None:
+    raw_slots = {
+        "recipientName": "An",
+        "amountVnd": 500000,
+        "note": "Mã PIN là 246810 và CANARY_SLOT_99 và Bearer tokensecret123",
+        "nested": ["AIzaSyDummyKey123456", {"ok": 100000}],
+    }
+    clean = sanitize_slots(raw_slots)
+    assert clean["amountVnd"] == 500000
+    assert "246810" not in clean["note"]
+    assert "CANARY_SLOT_99" not in clean["note"]
+    assert "tokensecret123" not in clean["note"]
+    assert clean["note"].count("[REDACTED_CREDENTIAL]") == 3
+    assert clean["nested"][0] == "[REDACTED_CREDENTIAL]"
+    assert clean["nested"][1]["ok"] == 100000

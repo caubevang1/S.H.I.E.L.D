@@ -3,8 +3,6 @@ import { expect, type Page, test } from "@playwright/test";
 async function startDemoAndOpenAssistant(page: Page) {
   await page.goto("/");
   await page.getByTestId("start-demo-btn").click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await page.getByRole("link", { name: "Trợ lý AI" }).click();
   await expect(page).toHaveURL(/\/assistant$/);
 }
 

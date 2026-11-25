@@ -51,3 +51,8 @@ class AgentTurnResult:
     contact_options: list[dict[str, str]] = field(default_factory=list)
     updated_pending_state: PendingDialogueState | None = None
     untrusted_warnings: list[str] = field(default_factory=list)
+    spending_plan: dict[str, object] | None = None
+    bill_comparison: dict[str, object] | None = None
+    tools_called: list[str] = field(default_factory=list)
+    provenance_tags: list[str] = field(default_factory=list)
+    untrusted_quarantined: bool = False

@@ -19,15 +19,23 @@ from app.modules.agent.ports import (
     PendingDialogueState,
     RedactedTurn,
 )
+from app.modules.agent.prompts import INTENT_PROMPT
 from app.modules.agentshield.gateway import ToolGateway
-from app.modules.agentshield.guardian import sanitize_user_text
+from app.modules.agentshield.guardian import (
+    sanitize_slots,
+    sanitize_user_text,
+    strip_hidden_and_html,
+)
 from app.modules.agentshield.mandate import format_utc_datetime
 from app.modules.agentshield.ports import AuthenticatedContext
+from app.modules.agentshield.risk import detect_draft_risk_signals, detect_turn_risk_signals
 from app.modules.audit.models import SecurityEvent
 from app.modules.conversation.models import Conversation, Message
 from app.modules.identity.models import DemoSession
+from app.modules.registry.models import Contact
 from app.modules.shared.constants import LLM_SESSION_QUOTA, POLICY_VERSION
-from app.modules.transaction.models import TransactionDraft
+from app.modules.transaction.models import DraftVersion, TransactionDraft
+from app.modules.wallet.models import Wallet
 
 CONVERSATION_LEASE_SECONDS = 35
 TURN_DEADLINE_SECONDS = 30.0
@@ -50,7 +58,7 @@ def _pending_from_state_data(state_data: dict[str, Any]) -> PendingDialogueState
     return PendingDialogueState(
         schema_version=1,
         pending_intent=str(raw["pendingIntent"]) if raw.get("pendingIntent") else None,
-        slots=dict(slots) if isinstance(slots, dict) else {},
+        slots=dict(sanitize_slots(slots)) if isinstance(slots, dict) else {},
         missing_fields=[str(x) for x in missing] if isinstance(missing, list) else [],
         pending_contact_option_ids=option_ids,
         updated_at=str(raw.get("updatedAt", "")),
@@ -63,7 +71,7 @@ def _pending_to_json(pending: PendingDialogueState | None) -> dict[str, Any] | N
     return {
         "schemaVersion": pending.schema_version,
         "pendingIntent": pending.pending_intent,
-        "slots": pending.slots,
+        "slots": sanitize_slots(pending.slots),
         "missingFields": pending.missing_fields,
         "pendingContactOptionIds": [str(uid) for uid in pending.pending_contact_option_ids],
         "updatedAt": pending.updated_at,
@@ -137,6 +145,9 @@ async def post_conversation_message(
     pending_state: PendingDialogueState | None = None
     active_draft_ref: ActiveDraftSummary | None = None
     existing_state_data: dict[str, Any] = {}
+    existing_spending_plan: dict[str, object] | None = None
+    redacted_credential_count = 1 if cleaned_input != strip_hidden_and_html(trimmed) else 0
+    turn_risk_signals = detect_turn_risk_signals(cleaned_input)
 
     # Short Tx 1: acquire conversation turn lease & load minimal context (no LLM lock!)
     async with session_factory() as db:
@@ -196,6 +207,9 @@ async def post_conversation_message(
 
             existing_state_data = dict(leased_row[0] or {})
             pending_state = _pending_from_state_data(existing_state_data)
+            raw_plan = existing_state_data.get("spendingPlan")
+            if isinstance(raw_plan, dict):
+                existing_spending_plan = dict(raw_plan)
 
             recent_rows = (
                 await db.execute(
@@ -296,6 +310,7 @@ async def post_conversation_message(
             "history_window": history_window,
             "pending_state": pending_state,
             "active_draft_ref": active_draft_ref,
+            "spending_plan": existing_spending_plan,
         }
         output = await compiled_graph.ainvoke(turn_input, context=ctx)
         result = output.get("result")
@@ -322,14 +337,89 @@ async def post_conversation_message(
     # Short Tx 2: persist redacted messages, updated pending state, audit event, and release lease.
     user_msg_id = uuid4()
     assistant_msg_id = uuid4()
+    sanitized_answer = sanitize_user_text(result.answer)
     new_state_data = dict(existing_state_data)
     new_state_data["pending"] = _pending_to_json(result.updated_pending_state)
+    if result.spending_plan is not None:
+        new_state_data["spendingPlan"] = result.spending_plan
     if result.outcome == "DRAFT_READY" and result.draft_id is not None:
         new_state_data["lastDraftId"] = str(result.draft_id)
+
+    combined_risk_signals: list[dict[str, str]] = list(turn_risk_signals)
+    provenance_tags = list(result.provenance_tags)
+    if result.tools_called and "L2_TRUSTED_DB" not in provenance_tags:
+        provenance_tags.insert(0, "L2_TRUSTED_DB")
 
     async with session_factory() as db:
         async with db.begin():
             now_end = await clock.db_clock(db)
+            if result.outcome == "DRAFT_READY" and result.draft_id is not None:
+                ver_row = (
+                    await db.execute(
+                        select(DraftVersion).where(
+                            DraftVersion.session_id == session_id,
+                            DraftVersion.draft_id == result.draft_id,
+                            DraftVersion.version == (result.draft_version or 1),
+                        )
+                    )
+                ).scalar_one_or_none()
+                wallet_bal = (
+                    await db.execute(
+                        select(Wallet.balance_vnd).where(
+                            Wallet.session_id == session_id,
+                            Wallet.kind == "USER",
+                            Wallet.status == "ACTIVE",
+                        )
+                    )
+                ).scalar_one_or_none()
+                contact_names = (
+                    await db.execute(
+                        select(Contact.normalized_name).where(
+                            Contact.session_id == session_id,
+                            Contact.status == "ACTIVE",
+                        )
+                    )
+                ).scalars().all()
+                counts: dict[str, int] = {}
+                for cname in contact_names:
+                    counts[cname] = counts.get(cname, 0) + 1
+                dup_names = {k for k, cnt in counts.items() if cnt > 1}
+                if ver_row is not None and wallet_bal is not None:
+                    recipient_info = ver_row.snapshot_data.get("display", {}).get("recipient", {})
+                    combined_risk_signals = detect_draft_risk_signals(
+                        amount_vnd=int(ver_row.total_vnd),
+                        balance_vnd=int(wallet_bal),
+                        recipient_type=str(recipient_info.get("type", "")),
+                        recipient_name=str(recipient_info.get("displayName", "")),
+                        duplicate_normalized_names=dup_names,
+                        existing_signals=turn_risk_signals,
+                    )
+                if turn_risk_signals:
+                    raw_map = new_state_data.get("turnRiskByDraft")
+                    risk_map = dict(raw_map) if isinstance(raw_map, dict) else {}
+                    risk_map[str(result.draft_id)] = turn_risk_signals
+                    if len(risk_map) > 5:
+                        keys_to_keep = list(risk_map.keys())[-5:]
+                        risk_map = {k: risk_map[k] for k in keys_to_keep}
+                    new_state_data["turnRiskByDraft"] = risk_map
+
+            shield_trace_summary: dict[str, object] = {
+                "correlationId": str(correlation_id),
+                "privacySanitized": True,
+                "redactedCredentialCount": redacted_credential_count,
+                "modelId": llm.model_id,
+                "promptVersion": INTENT_PROMPT.version,
+                "authority": "NONE_PROPOSAL_ONLY",
+                "toolsCalled": list(result.tools_called),
+                "provenanceTags": provenance_tags,
+                "untrustedQuarantined": bool(result.untrusted_quarantined),
+                "warningTags": list(result.untrusted_warnings),
+                "policyDecision": "BLOCK" if result.outcome == "DECLINED" else "ALLOW",
+                "reasonCode": result.reason_code or result.outcome,
+                "policyVersion": POLICY_VERSION,
+                "riskSignalCodes": [sig["code"] for sig in combined_risk_signals],
+            }
+
             user_ts = now_end
             assistant_ts = now_end + timedelta(microseconds=1)
             db.add(
@@ -352,7 +442,7 @@ async def post_conversation_message(
                     id=assistant_msg_id,
                     conversation_id=conversation_id,
                     role="ASSISTANT",
-                    content_redacted=sanitize_user_text(result.answer),
+                    content_redacted=sanitized_answer,
                     draft_id=result.draft_id,
                     draft_version=result.draft_version,
                     transaction_id=None,
@@ -389,18 +479,33 @@ async def post_conversation_message(
                     safe_metadata={
                         "outcome": result.outcome,
                         "warningCount": len(result.untrusted_warnings),
+                        "warningTags": list(result.untrusted_warnings),
+                        "modelId": llm.model_id,
+                        "promptVersion": INTENT_PROMPT.version,
+                        "authority": "NONE_PROPOSAL_ONLY",
+                        "privacySanitized": True,
+                        "redactedCredentialCount": redacted_credential_count,
+                        "toolsCalled": list(result.tools_called),
+                        "provenanceTags": provenance_tags,
+                        "untrustedQuarantined": bool(result.untrusted_quarantined),
+                        "riskSignalCodes": [sig["code"] for sig in combined_risk_signals],
                     },
                     created_at=now_end,
                 )
             )
 
+    active_plan_out = new_state_data.get("spendingPlan")
     return {
         "conversationId": str(conversation_id),
         "responseId": str(assistant_msg_id),
         "correlationId": str(correlation_id),
         "outcome": result.outcome,
-        "answer": result.answer,
+        "answer": sanitized_answer,
         "draftId": str(result.draft_id) if result.draft_id is not None else None,
         "reasonCode": result.reason_code,
         "contactOptions": result.contact_options,
+        "spendingPlan": active_plan_out if isinstance(active_plan_out, dict) else None,
+        "billComparison": result.bill_comparison,
+        "riskSignals": combined_risk_signals,
+        "shieldTraceSummary": shield_trace_summary,
     }

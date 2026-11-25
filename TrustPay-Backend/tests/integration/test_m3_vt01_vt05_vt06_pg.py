@@ -37,6 +37,7 @@ def _build_settings(db_url: str, *, rate_limit_max: int = 50) -> Settings:
         enable_internal_readyz=True,
         expected_alembic_revision="0003_m4_cart_items_grants",
         public_confirm_enabled=True,
+        seed_profile="STANDARD_10M",
         mandate_hmac_key="m3-integration-test-hmac-key-32-bytes!!",
         session_rate_limit_max=rate_limit_max,
     )

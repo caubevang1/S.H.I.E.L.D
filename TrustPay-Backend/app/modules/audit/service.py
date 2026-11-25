@@ -7,12 +7,56 @@ from uuid import UUID
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.agentshield.guardian import sanitize_user_text
 from app.modules.agentshield.mandate import (
     decode_signed_cursor,
     encode_signed_cursor,
     format_utc_datetime,
 )
 from app.modules.audit.models import SecurityEvent
+
+_SAFE_METADATA_KEYS = frozenset({
+    "outcome",
+    "warningCount",
+    "warningTags",
+    "modelId",
+    "promptVersion",
+    "authority",
+    "privacySanitized",
+    "redactedCredentialCount",
+    "toolsCalled",
+    "provenanceTags",
+    "untrustedQuarantined",
+    "riskSignalCodes",
+    "operation",
+    "draftVersion",
+    "confirmationStatus",
+    "totalVnd",
+    "ledgerBalanced",
+    "mandateStatus",
+    "reason",
+})
+
+
+def _sanitize_safe_metadata(raw: object) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    cleaned: dict[str, Any] = {}
+    for key in _SAFE_METADATA_KEYS:
+        if key not in raw:
+            continue
+        val = raw[key]
+        if isinstance(val, str):
+            cleaned[key] = sanitize_user_text(val)[:160]
+        elif isinstance(val, list):
+            cleaned[key] = [
+                sanitize_user_text(str(item))[:80]
+                for item in val[:10]
+                if isinstance(item, (str, int, bool))
+            ]
+        elif isinstance(val, (int, bool)):
+            cleaned[key] = val
+    return cleaned
 
 
 async def list_security_events(
@@ -97,6 +141,10 @@ async def list_security_events(
             "reasonCode": ev.reason_code,
             "confirmationStatus": conf_status,
             "policyVersion": ev.policy_version,
+            "snapshotHashPrefix": (
+                ev.snapshot_hash.hex()[:8] if ev.snapshot_hash is not None else None
+            ),
+            "safeMetadata": _sanitize_safe_metadata(ev.safe_metadata),
             "transactionId": str(ev.transaction_id) if ev.transaction_id is not None else None,
             "createdAt": format_utc_datetime(ev.created_at),
         })

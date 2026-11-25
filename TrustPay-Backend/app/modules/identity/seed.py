@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,14 +9,21 @@ from app.modules.registry.models import Bill, Cart, CartItem, CatalogItem, Conta
 from app.modules.registry.service import normalize_vietnamese_name
 from app.modules.wallet.models import Wallet
 
+SEED_PROFILE_OPENING_BALANCES: dict[str, int] = {
+    "STEWARD_3M2": 3_200_000,
+    "STANDARD_10M": 10_000_000,
+}
+
 
 async def seed_demo_session(
     db: AsyncSession,
     *,
     session_id: UUID,
     now: datetime,
+    seed_profile: Literal["STEWARD_3M2", "STANDARD_10M"] | str = "STEWARD_3M2",
 ) -> None:
     """Populate isolated sandbox fixtures inside the session creation transaction."""
+    opening_balance_vnd = SEED_PROFILE_OPENING_BALANCES.get(seed_profile, 3_200_000)
     db.add(SessionUsage(session_id=session_id, updated_at=now))
 
     user_wallet_id = uuid4()
@@ -24,8 +32,8 @@ async def seed_demo_session(
             session_id=session_id,
             id=user_wallet_id,
             kind="USER",
-            opening_balance_vnd=10_000_000,
-            balance_vnd=10_000_000,
+            opening_balance_vnd=opening_balance_vnd,
+            balance_vnd=opening_balance_vnd,
             version=1,
             status="ACTIVE",
             created_at=now,

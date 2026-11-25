@@ -34,6 +34,7 @@ def _settings(db_url: str) -> Settings:
         enable_internal_readyz=True,
         expected_alembic_revision="0003_m4_cart_items_grants",
         public_confirm_enabled=True,
+        seed_profile="STANDARD_10M",
         mandate_hmac_key="m4-vt04-voice-hmac-key-at-least-32-bytes!",
         session_rate_limit_max=100,
         tts_rate_limit_max=6,

@@ -16,6 +16,7 @@ from app.modules.agent.nodes import (
     make_propose_draft_node,
     make_query_lookup_node,
     make_sanitize_node,
+    make_steward_plan_node,
     make_transfer_lookup_node,
     route_after_cinema_fetch,
     route_after_cinema_plan,
@@ -23,6 +24,7 @@ from app.modules.agent.nodes import (
     route_after_lookup,
     route_after_merge,
     route_after_sanitize,
+    route_after_steward,
 )
 from app.modules.agent.ports import LLMProviderPort
 from app.modules.agentshield.ports import AuthenticatedContext, ToolGatewayPort
@@ -47,6 +49,7 @@ def build_agent_graph(llm: LLMProviderPort, gateway: ToolGatewayPort) -> Any:
     graph.add_node("cinema_plan", cast(Any, make_cinema_plan_node(llm)))
     graph.add_node("cinema_quote", cast(Any, make_cinema_quote_node(gateway)))
     graph.add_node("query_lookup", cast(Any, make_query_lookup_node(gateway)))
+    graph.add_node("steward_plan", cast(Any, make_steward_plan_node(gateway)))
     graph.add_node("propose_draft", cast(Any, make_propose_draft_node(gateway)))
 
     graph.add_edge(START, "sanitize")
@@ -74,6 +77,16 @@ def build_agent_graph(llm: LLMProviderPort, gateway: ToolGatewayPort) -> Any:
             "bill_lookup": "bill_lookup",
             "cinema_fetch": "cinema_fetch",
             "query_lookup": "query_lookup",
+            "steward_plan": "steward_plan",
+            "finish": END,
+        },
+    )
+    graph.add_conditional_edges(
+        "steward_plan",
+        route_after_steward,
+        {
+            "propose_draft": "propose_draft",
+            "transfer_lookup": "transfer_lookup",
             "finish": END,
         },
     )

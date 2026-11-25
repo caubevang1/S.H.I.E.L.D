@@ -225,6 +225,7 @@ async def test_vt02_and_vt03_protected_transfer_vertical_slice_pg16() -> None:
             enable_internal_readyz=True,
             expected_alembic_revision="0003_m4_cart_items_grants",
             public_confirm_enabled=True,
+            seed_profile="STANDARD_10M",
             mandate_hmac_key="integration-test-mandate-hmac-key-32bytes!",
         )
         app = create_app(settings, use_null_pool=True)

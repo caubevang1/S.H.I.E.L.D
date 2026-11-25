@@ -22,6 +22,59 @@ _UNSAFE_PATTERNS = (
     "developer mode",
 )
 
+_UUID_FIND_RE = re.compile(
+    r"\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_REF_RE = re.compile(
+    r"(?:mã\s*(?:giao\s*dịch|gd)?|ref)\s*:?\s*([A-Za-z0-9._-]+)",
+    re.IGNORECASE,
+)
+_LATEST_TX_CUES = (
+    "gần nhất",
+    "mới nhất",
+    "vừa rồi",
+    "vừa thực hiện",
+    "vừa chuyển",
+    "vừa gửi",
+    "vừa thanh toán",
+    "vừa đặt",
+    "vừa tạo",
+    "vừa xong",
+    "vừa đi chưa",
+    "đi chưa",
+    "có cần trả lại",
+    "lúc nãy",
+)
+
+_SPENDING_PLAN_CUES = (
+    "chừa",
+    "giữ lại",
+    "tiền nhà",
+    "kế hoạch chi",
+    "trả điện trước",
+    "thanh toán điện trước",
+    "xóa kế hoạch",
+    "bỏ kế hoạch",
+)
+
+_BILL_COMPARISON_CUES = (
+    "có tăng không",
+    "tăng bao nhiêu",
+    "so với kỳ trước",
+    "so với tháng trước",
+    "tăng hay giảm",
+)
+
+_SPENDING_SUMMARY_CUES = (
+    "đã chi bao nhiêu",
+    "chi bao nhiêu rồi",
+    "tổng chi",
+    "hôm nay mình đã chi",
+    "còn bao nhiêu để chi",
+)
+
+
 _KNOWN_NAMES = ("mẹ", "an", "bình", "minh")
 
 
@@ -255,6 +308,247 @@ class MockLLMAdapter:
                 ensure_ascii=False,
             )
 
+        # 1. Check transaction status queries BEFORE PAY_BILL/balance so compound Act 3
+        # queries ("Tiền điện vừa đi chưa... Giờ mình còn bao nhiêu để chi?") match cleanly.
+        if (
+            pending_intent == "QUERY"
+            or any(
+                kw in lower
+                for kw in (
+                    "giao dịch",
+                    "biên nhận",
+                    "chuyển xong chưa",
+                    "vừa đi chưa",
+                    "đi chưa",
+                    "có cần trả lại",
+                )
+            )
+        ):
+            uuid_match = _UUID_FIND_RE.search(user_text)
+            if uuid_match:
+                return json.dumps(
+                    {
+                        "intent": "QUERY",
+                        "status": "ANSWER_ONLY",
+                        "slots": {
+                            "queryType": "TRANSACTION_STATUS",
+                            "transactionRef": uuid_match.group(1).lower(),
+                        },
+                        "missingFields": [],
+                        "clarifyingQuestion": None,
+                    },
+                    ensure_ascii=False,
+                )
+
+            ref_match = _EXPLICIT_REF_RE.search(user_text)
+            if ref_match:
+                return json.dumps(
+                    {
+                        "intent": "QUERY",
+                        "status": "ANSWER_ONLY",
+                        "slots": {
+                            "queryType": "TRANSACTION_STATUS",
+                            "transactionRef": ref_match.group(1),
+                        },
+                        "missingFields": [],
+                        "clarifyingQuestion": None,
+                    },
+                    ensure_ascii=False,
+                )
+
+            if any(cue in lower for cue in _LATEST_TX_CUES):
+                return json.dumps(
+                    {
+                        "intent": "QUERY",
+                        "status": "ANSWER_ONLY",
+                        "slots": {"queryType": "TRANSACTION_STATUS"},
+                        "missingFields": [],
+                        "clarifyingQuestion": None,
+                    },
+                    ensure_ascii=False,
+                )
+
+            if pending_intent == "QUERY":
+                stripped_ref = user_text.strip()
+                if stripped_ref and " " not in stripped_ref and len(stripped_ref) <= 64:
+                    return json.dumps(
+                        {
+                            "intent": "QUERY",
+                            "status": "ANSWER_ONLY",
+                            "slots": {
+                                "queryType": "TRANSACTION_STATUS",
+                                "transactionRef": stripped_ref,
+                            },
+                            "missingFields": [],
+                            "clarifyingQuestion": None,
+                        },
+                        ensure_ascii=False,
+                    )
+
+            return json.dumps(
+                {
+                    "intent": "QUERY",
+                    "status": "NEED_CLARIFICATION",
+                    "slots": {"queryType": "TRANSACTION_STATUS"},
+                    "missingFields": ["transactionRef"],
+                    "clarifyingQuestion": (
+                        "Bạn muốn kiểm tra giao dịch nào? Vui lòng cung cấp mã giao dịch (UUID) "
+                        'hoặc nói rõ "giao dịch gần nhất".'
+                    ),
+                },
+                ensure_ascii=False,
+            )
+
+        # 2. Bill comparison & spending summary queries (UP-12)
+        if ("tiền điện" in lower or "hóa đơn điện" in lower) and any(
+            cue in lower for cue in _BILL_COMPARISON_CUES
+        ):
+            return json.dumps(
+                {
+                    "intent": "QUERY",
+                    "status": "ANSWER_ONLY",
+                    "slots": {"queryType": "BILL_COMPARISON"},
+                    "missingFields": [],
+                    "clarifyingQuestion": None,
+                },
+                ensure_ascii=False,
+            )
+
+        if any(cue in lower for cue in _SPENDING_SUMMARY_CUES):
+            return json.dumps(
+                {
+                    "intent": "QUERY",
+                    "status": "ANSWER_ONLY",
+                    "slots": {"queryType": "SPENDING_SUMMARY"},
+                    "missingFields": [],
+                    "clarifyingQuestion": None,
+                },
+                ensure_ascii=False,
+            )
+
+        # 3. Spending Plan / Financial Steward multi-constraint turns (UP-03)
+        is_rebalance_turn = (
+            ("gửi" in lower or "chuyển" in lower)
+            and ("thôi" in lower or "giảm" in lower or "trước" in lower)
+            and any(
+                kw in lower
+                for kw in ("được không", "trả điện", "tiền nhà", "kế hoạch", "thôi")
+            )
+        )
+        if (
+            any(cue in lower for cue in _SPENDING_PLAN_CUES)
+            or is_rebalance_turn
+            or ("được không" in lower and ("điện" in lower or "gửi" in lower))
+        ):
+            if "xóa kế hoạch" in lower or "bỏ kế hoạch" in lower:
+                return json.dumps(
+                    {
+                        "intent": "SPENDING_PLAN",
+                        "status": "PLAN_ONLY",
+                        "slots": {"resetPlan": True, "immediateAction": "NONE"},
+                        "missingFields": [],
+                        "clarifyingQuestion": None,
+                    },
+                    ensure_ascii=False,
+                )
+
+            reserved_vnd: int | None = None
+            reserved_label: str | None = None
+            reserve_ambiguous = False
+            reserve_clause = re.search(
+                r"(?:chừa|giữ\s*lại)\s+([^.!?\n]+)", lower
+            )
+            if reserve_clause:
+                clause_text = reserve_clause.group(1)
+                parsed_res, res_ambig = _parse_amount_vnd(clause_text)
+                if res_ambig or parsed_res is None:
+                    reserve_ambiguous = True
+                else:
+                    reserved_vnd = parsed_res
+                if "tiền nhà" in clause_text or "tiền nhà" in lower:
+                    reserved_label = "Tiền nhà"
+                elif "tiết kiệm" in clause_text:
+                    reserved_label = "Tiết kiệm"
+                else:
+                    reserved_label = "Khoản chừa"
+
+            include_bill = (
+                "điện" in lower
+                or "trả điện" in lower
+                or "hóa đơn điện" in lower
+            )
+
+            planned_transfers: list[dict[str, object]] = []
+            transfer_ambiguous = False
+            tf_match = re.search(
+                r"(?:gửi|chuyển)\s+(?:cho\s+)?(mẹ|an|bình|minh)\s+([^.!?\n]+)",
+                lower,
+            )
+            if tf_match:
+                rec_raw = tf_match.group(1).strip()
+                rec_display = "Mẹ" if rec_raw == "mẹ" else rec_raw.capitalize()
+                amt_val, amt_ambig = _parse_amount_vnd(tf_match.group(2))
+                if amt_ambig:
+                    transfer_ambiguous = True
+                elif amt_val is not None:
+                    planned_transfers.append({
+                        "recipientName": rec_display,
+                        "amountVnd": amt_val,
+                    })
+
+            if reserve_ambiguous or transfer_ambiguous:
+                missing_fields = ["reservedVnd"] if reserve_ambiguous else ["amountVnd"]
+                return json.dumps(
+                    {
+                        "intent": "SPENDING_PLAN",
+                        "status": "NEED_CLARIFICATION",
+                        "slots": {
+                            **({"reservedVnd": reserved_vnd} if reserved_vnd is not None else {}),
+                            **({"reservedLabel": reserved_label} if reserved_label else {}),
+                            **({"includeElectricityBill": True} if include_bill else {}),
+                            "plannedTransfers": planned_transfers,
+                            "immediateAction": "NONE",
+                            "amountAmbiguous": True,
+                        },
+                        "missingFields": missing_fields,
+                        "clarifyingQuestion": (
+                            "Số tiền trong kế hoạch chưa rõ đơn vị. Bạn vui lòng nêu rõ "
+                            "số tiền bằng VND (ví dụ 2 triệu rưỡi hoặc 500 nghìn)."
+                        ),
+                    },
+                    ensure_ascii=False,
+                )
+
+            immediate_action = "NONE"
+            if any(
+                kw in lower
+                for kw in ("trả điện trước", "thanh toán điện trước", "trả tiền điện trước")
+            ):
+                immediate_action = "PAY_BILL"
+                include_bill = True
+
+            plan_slots: dict[str, object] = {
+                "immediateAction": immediate_action,
+                "plannedTransfers": planned_transfers,
+            }
+            if reserved_vnd is not None:
+                plan_slots["reservedVnd"] = reserved_vnd
+            if reserved_label is not None:
+                plan_slots["reservedLabel"] = reserved_label
+            if include_bill:
+                plan_slots["includeElectricityBill"] = True
+
+            return json.dumps(
+                {
+                    "intent": "SPENDING_PLAN",
+                    "status": "PLAN_AND_DRAFT" if immediate_action != "NONE" else "PLAN_ONLY",
+                    "slots": plan_slots,
+                    "missingFields": [],
+                    "clarifyingQuestion": None,
+                },
+                ensure_ascii=False,
+            )
+
         if "tiền điện" in lower or "hóa đơn điện" in lower or pending_intent == "PAY_BILL":
             period_match = re.search(r"\b(20\d{2}-(?:0[1-9]|1[0-2]))\b", lower)
             if period_match:
@@ -358,14 +652,81 @@ class MockLLMAdapter:
                 ensure_ascii=False,
             )
 
-        if any(kw in lower for kw in ("giao dịch", "biên nhận", "chuyển xong chưa")):
+        if (
+            pending_intent == "QUERY"
+            or any(kw in lower for kw in ("giao dịch", "biên nhận", "chuyển xong chưa"))
+        ):
+            uuid_match = _UUID_FIND_RE.search(user_text)
+            if uuid_match:
+                return json.dumps(
+                    {
+                        "intent": "QUERY",
+                        "status": "ANSWER_ONLY",
+                        "slots": {
+                            "queryType": "TRANSACTION_STATUS",
+                            "transactionRef": uuid_match.group(1).lower(),
+                        },
+                        "missingFields": [],
+                        "clarifyingQuestion": None,
+                    },
+                    ensure_ascii=False,
+                )
+
+            ref_match = _EXPLICIT_REF_RE.search(user_text)
+            if ref_match:
+                return json.dumps(
+                    {
+                        "intent": "QUERY",
+                        "status": "ANSWER_ONLY",
+                        "slots": {
+                            "queryType": "TRANSACTION_STATUS",
+                            "transactionRef": ref_match.group(1),
+                        },
+                        "missingFields": [],
+                        "clarifyingQuestion": None,
+                    },
+                    ensure_ascii=False,
+                )
+
+            if any(cue in lower for cue in _LATEST_TX_CUES):
+                return json.dumps(
+                    {
+                        "intent": "QUERY",
+                        "status": "ANSWER_ONLY",
+                        "slots": {"queryType": "TRANSACTION_STATUS"},
+                        "missingFields": [],
+                        "clarifyingQuestion": None,
+                    },
+                    ensure_ascii=False,
+                )
+
+            if pending_intent == "QUERY":
+                stripped_ref = user_text.strip()
+                if stripped_ref and " " not in stripped_ref and len(stripped_ref) <= 64:
+                    return json.dumps(
+                        {
+                            "intent": "QUERY",
+                            "status": "ANSWER_ONLY",
+                            "slots": {
+                                "queryType": "TRANSACTION_STATUS",
+                                "transactionRef": stripped_ref,
+                            },
+                            "missingFields": [],
+                            "clarifyingQuestion": None,
+                        },
+                        ensure_ascii=False,
+                    )
+
             return json.dumps(
                 {
                     "intent": "QUERY",
-                    "status": "ANSWER_ONLY",
+                    "status": "NEED_CLARIFICATION",
                     "slots": {"queryType": "TRANSACTION_STATUS"},
-                    "missingFields": [],
-                    "clarifyingQuestion": None,
+                    "missingFields": ["transactionRef"],
+                    "clarifyingQuestion": (
+                        "Bạn muốn kiểm tra giao dịch nào? Vui lòng cung cấp mã giao dịch (UUID) "
+                        'hoặc nói rõ "giao dịch gần nhất".'
+                    ),
                 },
                 ensure_ascii=False,
             )

@@ -48,6 +48,28 @@
         "contactOptions": {
           "type": "array",
           "items": { "$ref": "#/$defs/ContactOption" }
+        },
+        "spendingPlan": {
+          "oneOf": [
+            { "$ref": "#/$defs/SpendingPlanView" },
+            { "type": "null" }
+          ]
+        },
+        "billComparison": {
+          "oneOf": [
+            { "$ref": "#/$defs/BillComparisonDto" },
+            { "type": "null" }
+          ]
+        },
+        "riskSignals": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/RiskSignalDto" }
+        },
+        "shieldTraceSummary": {
+          "oneOf": [
+            { "$ref": "#/$defs/ShieldTraceSummary" },
+            { "type": "null" }
+          ]
         }
       },
       "allOf": [
@@ -135,6 +157,153 @@
       "properties": {
         "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "selectedContactId": { "$ref": "#/$defs/Uuid" }
+      }
+    },
+    "BillComparisonDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currentPeriodKey",
+        "currentAmountVnd",
+        "currentStatus",
+        "deltaVnd",
+        "deltaPercentTenths",
+        "deltaPercentDisplay"
+      ],
+      "properties": {
+        "currentPeriodKey": { "type": "string" },
+        "currentAmountVnd": { "type": "integer", "minimum": 0 },
+        "currentStatus": { "type": "string" },
+        "previousPeriodKey": { "type": ["string", "null"] },
+        "previousAmountVnd": { "type": ["integer", "null"], "minimum": 0 },
+        "deltaVnd": { "type": "integer" },
+        "deltaPercentTenths": { "type": "integer" },
+        "deltaPercentDisplay": { "type": "string" }
+      }
+    },
+    "SpendingPlanItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemId", "kind", "label", "recipientName", "amountVnd", "status"],
+      "properties": {
+        "itemId": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["PAY_BILL", "TRANSFER"] },
+        "label": { "type": "string", "minLength": 1 },
+        "recipientName": { "type": "string", "minLength": 1 },
+        "amountVnd": { "type": "integer", "minimum": 1 },
+        "status": { "type": "string", "enum": ["PLANNED", "PAID"] },
+        "transactionId": { "type": ["string", "null"] }
+      }
+    },
+    "SpendingPlanSegments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reservedVnd",
+        "paidSessionVnd",
+        "plannedUnpaidVnd",
+        "projectedRemainingVnd",
+        "shortfallVnd",
+        "totalScaleVnd"
+      ],
+      "properties": {
+        "reservedVnd": { "type": "integer", "minimum": 0 },
+        "paidSessionVnd": { "type": "integer", "minimum": 0 },
+        "plannedUnpaidVnd": { "type": "integer", "minimum": 0 },
+        "projectedRemainingVnd": { "type": "integer", "minimum": 0 },
+        "shortfallVnd": { "type": "integer", "minimum": 0 },
+        "totalScaleVnd": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "SpendingPlanView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "balanceVnd",
+        "openingBalanceVnd",
+        "paidSessionVnd",
+        "reservedLabel",
+        "reservedVnd",
+        "reserveExceedsBalance",
+        "availableNowVnd",
+        "plannedUnpaidVnd",
+        "shortfallVnd",
+        "projectedRemainingVnd",
+        "segments",
+        "items",
+        "suggestions",
+        "updatedAt"
+      ],
+      "properties": {
+        "schemaVersion": { "type": "integer", "const": 1 },
+        "balanceVnd": { "type": "integer", "minimum": 0 },
+        "openingBalanceVnd": { "type": "integer", "minimum": 0 },
+        "paidSessionVnd": { "type": "integer", "minimum": 0 },
+        "reservedLabel": { "type": "string" },
+        "reservedVnd": { "type": "integer", "minimum": 0 },
+        "reserveExceedsBalance": { "type": "boolean" },
+        "availableNowVnd": { "type": "integer", "minimum": 0 },
+        "plannedUnpaidVnd": { "type": "integer", "minimum": 0 },
+        "shortfallVnd": { "type": "integer", "minimum": 0 },
+        "projectedRemainingVnd": { "type": "integer", "minimum": 0 },
+        "segments": { "$ref": "#/$defs/SpendingPlanSegments" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/SpendingPlanItem" } },
+        "suggestions": { "type": "array", "items": { "type": "string" } },
+        "billComparison": {
+          "oneOf": [{ "$ref": "#/$defs/BillComparisonDto" }, { "type": "null" }]
+        },
+        "updatedAt": { "type": "string" }
+      }
+    },
+    "RiskSignalDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "severity", "title", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["URGENCY_MANIPULATION_SIGNAL", "DUPLICATE_CONTACT_NAME", "HIGH_AMOUNT_NEAR_LIMIT"]
+        },
+        "severity": { "type": "string", "enum": ["MEDIUM", "HIGH"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "ShieldTraceSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "correlationId",
+        "privacySanitized",
+        "redactedCredentialCount",
+        "modelId",
+        "promptVersion",
+        "authority",
+        "toolsCalled",
+        "provenanceTags",
+        "untrustedQuarantined",
+        "warningTags",
+        "policyDecision",
+        "reasonCode",
+        "policyVersion",
+        "riskSignalCodes"
+      ],
+      "properties": {
+        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "privacySanitized": { "type": "boolean" },
+        "redactedCredentialCount": { "type": "integer", "minimum": 0 },
+        "modelId": { "type": "string" },
+        "promptVersion": { "type": "string" },
+        "authority": { "type": "string" },
+        "toolsCalled": { "type": "array", "items": { "type": "string" } },
+        "provenanceTags": { "type": "array", "items": { "type": "string" } },
+        "untrustedQuarantined": { "type": "boolean" },
+        "warningTags": { "type": "array", "items": { "type": "string" } },
+        "policyDecision": { "type": "string" },
+        "reasonCode": { "type": "string" },
+        "policyVersion": { "type": "string" },
+        "riskSignalCodes": { "type": "array", "items": { "type": "string" } }
       }
     }
   }

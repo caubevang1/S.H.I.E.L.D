@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 
 import httpx
 
@@ -51,29 +52,32 @@ class AzureTTSAdapter:
         }
         payload_bytes = ssml_payload.encode("utf-8")
 
-        async def _call() -> httpx.Response:
+        async def _call(effective_timeout: float) -> httpx.Response:
             if self._client is not None:
                 return await self._client.post(
                     self._endpoint,
                     headers=headers,
                     content=payload_bytes,
-                    timeout=timeout_seconds,
+                    timeout=effective_timeout,
                 )
-            async with httpx.AsyncClient(timeout=timeout_seconds) as transient_client:
+            async with httpx.AsyncClient(timeout=effective_timeout) as transient_client:
                 return await transient_client.post(
                     self._endpoint,
                     headers=headers,
                     content=payload_bytes,
-                    timeout=timeout_seconds,
+                    timeout=effective_timeout,
                 )
 
+        deadline = time.monotonic() + timeout_seconds
         try:
-            if self._semaphore is not None:
-                async with self._semaphore:
-                    resp = await _call()
-            else:
-                resp = await _call()
-        except httpx.TimeoutException:
+            async with asyncio.timeout(timeout_seconds):
+                if self._semaphore is not None:
+                    async with self._semaphore:
+                        remaining = max(0.05, deadline - time.monotonic())
+                        resp = await _call(remaining)
+                else:
+                    resp = await _call(timeout_seconds)
+        except (TimeoutError, httpx.TimeoutException):
             raise TrustPayError(
                 status_code=503,
                 code="PROVIDER_TIMEOUT",

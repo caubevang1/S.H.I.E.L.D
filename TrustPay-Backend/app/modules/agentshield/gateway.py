@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -22,7 +31,23 @@ from app.modules.transaction.draft_service import (
     create_transfer_draft,
 )
 from app.modules.transaction.models import Receipt, Transaction
+from app.modules.wallet.models import Wallet
 from app.modules.wallet.service import get_user_wallet
+
+_UUID_STR_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _coerce_strict_uuid(value: object) -> UUID:
+    if isinstance(value, UUID):
+        return value
+    if isinstance(value, str) and _UUID_STR_RE.fullmatch(value):
+        return UUID(value)
+    raise ValueError("Invalid canonical UUID")
+
+
+StrictUUID = Annotated[UUID, BeforeValidator(_coerce_strict_uuid)]
 
 
 class _StrictToolArgs(BaseModel):
@@ -40,46 +65,69 @@ class _FindBillsArgs(_StrictToolArgs):
     ]
 
 
+class _ListMerchantsArgs(_StrictToolArgs):
+    category: Literal["CINEMA", "UTILITY"]
+
+
+class _GetCatalogArgs(_StrictToolArgs):
+    merchant_id: StrictUUID
+
+
+class _GetTransactionStatusArgs(_StrictToolArgs):
+    transaction_id: StrictUUID | None = None
+
+
 class _QuoteCartItemArgs(_StrictToolArgs):
-    itemId: UUID
+    itemId: StrictUUID
     quantity: Annotated[int, Field(ge=1, le=10)]
 
 
 class _QuoteCartArgs(_StrictToolArgs):
-    merchantId: UUID
+    merchantId: StrictUUID
     items: Annotated[list[_QuoteCartItemArgs], Field(min_length=1, max_length=10)]
+
+    @model_validator(mode="after")
+    def _validate_unique_items(self) -> Self:
+        seen: set[UUID] = set()
+        for entry in self.items:
+            if entry.itemId in seen:
+                raise ValueError("Duplicate itemId in cart")
+            seen.add(entry.itemId)
+        return self
 
 
 class _ProposeTransferPayload(_StrictToolArgs):
-    contactId: UUID
-    amountVnd: Annotated[int, Field(ge=1, le=MAX_TRANSFER_VND)]
+    contactId: StrictUUID
+    amountVnd: Annotated[int, Field(ge=1)]
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=140)] = ""
 
 
 class _ProposePayBillPayload(_StrictToolArgs):
-    billId: UUID
+    billId: StrictUUID
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=140)] = ""
 
 
 class _ProposeCinemaPayload(_StrictToolArgs):
-    cartId: UUID
+    cartId: StrictUUID
     cartVersion: Annotated[int, Field(ge=1, le=2_147_483_647)]
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=140)] = ""
 
 
-def _parse_uuid_arg(raw: object, message: str) -> UUID:
-    if isinstance(raw, UUID):
-        return raw
-    if isinstance(raw, str):
-        try:
-            return UUID(raw)
-        except ValueError:
-            pass
-    raise TrustPayError(
-        status_code=422,
-        code="BUSINESS_VALIDATION_FAILED",
-        message=message,
-    )
+def _validate_strict_model(model_cls: type[BaseModel], raw: object, message: str) -> Any:
+    if not isinstance(raw, dict):
+        raise TrustPayError(
+            status_code=422,
+            code="BUSINESS_VALIDATION_FAILED",
+            message=message,
+        )
+    try:
+        return model_cls.model_validate(raw)
+    except ValidationError:
+        raise TrustPayError(
+            status_code=422,
+            code="BUSINESS_VALIDATION_FAILED",
+            message=message,
+        ) from None
 
 
 class ToolGateway:
@@ -117,7 +165,11 @@ class ToolGateway:
         self, context: AuthenticatedContext, *, query: str
     ) -> list[dict[str, str]]:
         self._consume_tool_budget()
-        validated = _FindContactsArgs(query=query)
+        validated: _FindContactsArgs = _validate_strict_model(
+            _FindContactsArgs,
+            {"query": query},
+            "Từ khóa tìm danh bạ không hợp lệ.",
+        )
         norm_q = normalize_vietnamese_name(validated.query)
         async with self._session_factory() as db:
             await self._assert_active_session(db, context.session_id)
@@ -159,7 +211,11 @@ class ToolGateway:
         self, context: AuthenticatedContext, *, bill_type: Literal["ELECTRICITY"], period_key: str
     ) -> list[dict[str, object]]:
         self._consume_tool_budget()
-        validated = _FindBillsArgs(bill_type=bill_type, period_key=period_key)
+        validated: _FindBillsArgs = _validate_strict_model(
+            _FindBillsArgs,
+            {"bill_type": bill_type, "period_key": period_key},
+            "Tham số tìm hóa đơn không hợp lệ.",
+        )
         async with self._session_factory() as db:
             now = await self._assert_active_session(db, context.session_id)
             stmt = (
@@ -199,6 +255,11 @@ class ToolGateway:
         self, context: AuthenticatedContext, *, category: Literal["CINEMA", "UTILITY"]
     ) -> list[dict[str, object]]:
         self._consume_tool_budget()
+        validated: _ListMerchantsArgs = _validate_strict_model(
+            _ListMerchantsArgs,
+            {"category": category},
+            "Loại đối tác không hợp lệ.",
+        )
         async with self._session_factory() as db:
             await self._assert_active_session(db, context.session_id)
             rows = (
@@ -206,7 +267,7 @@ class ToolGateway:
                     select(Merchant)
                     .where(
                         Merchant.session_id == context.session_id,
-                        Merchant.category == category,
+                        Merchant.category == validated.category,
                         Merchant.status == "ACTIVE",
                     )
                     .order_by(Merchant.display_name.asc(), Merchant.id.asc())
@@ -229,13 +290,18 @@ class ToolGateway:
         self, context: AuthenticatedContext, *, merchant_id: UUID
     ) -> dict[str, object]:
         self._consume_tool_budget()
+        validated: _GetCatalogArgs = _validate_strict_model(
+            _GetCatalogArgs,
+            {"merchant_id": merchant_id},
+            "Mã đối tác không hợp lệ.",
+        )
         async with self._session_factory() as db:
             await self._assert_active_session(db, context.session_id)
             merchant = (
                 await db.execute(
                     select(Merchant).where(
                         Merchant.session_id == context.session_id,
-                        Merchant.id == merchant_id,
+                        Merchant.id == validated.merchant_id,
                         Merchant.status == "ACTIVE",
                     )
                 )
@@ -284,40 +350,11 @@ class ToolGateway:
         items: list[dict[str, object]],
     ) -> dict[str, object]:
         self._consume_tool_budget()
-        if not isinstance(items, list) or not items or len(items) > 10:
-            raise TrustPayError(
-                status_code=422,
-                code="BUSINESS_VALIDATION_FAILED",
-                message="Danh sách mục giỏ vé phải có từ 1 đến 10 mục.",
-            )
-
-        parsed_items: list[_QuoteCartItemArgs] = []
-        seen_ids: set[UUID] = set()
-        for entry in items:
-            if not isinstance(entry, dict):
-                raise TrustPayError(
-                    status_code=422,
-                    code="BUSINESS_VALIDATION_FAILED",
-                    message="Cấu trúc mục giỏ vé không hợp lệ.",
-                )
-            parsed_id = _parse_uuid_arg(entry.get("itemId"), "Mã mục vé không hợp lệ.")
-            raw_qty = entry.get("quantity")
-            if type(raw_qty) is not int or raw_qty < 1 or raw_qty > 10:
-                raise TrustPayError(
-                    status_code=422,
-                    code="BUSINESS_VALIDATION_FAILED",
-                    message="Số lượng mỗi mục vé phải là số nguyên từ 1 đến 10.",
-                )
-            if parsed_id in seen_ids:
-                raise TrustPayError(
-                    status_code=422,
-                    code="BUSINESS_VALIDATION_FAILED",
-                    message="Không được trùng mã mục vé trong giỏ.",
-                )
-            seen_ids.add(parsed_id)
-            parsed_items.append(_QuoteCartItemArgs(itemId=parsed_id, quantity=raw_qty))
-
-        validated = _QuoteCartArgs(merchantId=merchant_id, items=parsed_items)
+        validated: _QuoteCartArgs = _validate_strict_model(
+            _QuoteCartArgs,
+            {"merchantId": merchant_id, "items": items},
+            "Dữ liệu giỏ vé đầu vào không hợp lệ theo quy tắc strict.",
+        )
 
         async with self._session_factory() as db:
             async with db.begin():
@@ -491,35 +528,19 @@ class ToolGateway:
         payload: dict[str, object],
     ) -> dict[str, object]:
         self._consume_tool_budget()
-        raw_note = payload.get("note", "")
-        note_str = raw_note if isinstance(raw_note, str) else ""
 
         if operation == "TRANSFER":
-            parsed_cid = _parse_uuid_arg(payload.get("contactId"), "Mã người nhận không hợp lệ.")
-            raw_amount = payload.get("amountVnd")
-            if type(raw_amount) is not int:
-                raise TrustPayError(
-                    status_code=422,
-                    code="BUSINESS_VALIDATION_FAILED",
-                    message="Số tiền không hợp lệ.",
-                )
-            if raw_amount < 1:
-                raise TrustPayError(
-                    status_code=422,
-                    code="BUSINESS_VALIDATION_FAILED",
-                    message="Số tiền giao dịch phải là số nguyên dương VND.",
-                )
-            if raw_amount > MAX_TRANSFER_VND:
+            validated_t: _ProposeTransferPayload = _validate_strict_model(
+                _ProposeTransferPayload,
+                payload,
+                "Payload chuyển tiền không hợp lệ theo quy tắc strict.",
+            )
+            if validated_t.amountVnd > MAX_TRANSFER_VND:
                 raise TrustPayError(
                     status_code=422,
                     code="OVER_LIMIT",
                     message="Số tiền vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
                 )
-            validated_t = _ProposeTransferPayload(
-                contactId=parsed_cid,
-                amountVnd=raw_amount,
-                note=note_str,
-            )
             async with self._session_factory() as db:
                 async with db.begin():
                     draft = await create_transfer_draft(
@@ -532,8 +553,11 @@ class ToolGateway:
                     )
 
         elif operation == "PAY_BILL":
-            parsed_bid = _parse_uuid_arg(payload.get("billId"), "Mã hóa đơn không hợp lệ.")
-            validated_b = _ProposePayBillPayload(billId=parsed_bid, note=note_str)
+            validated_b: _ProposePayBillPayload = _validate_strict_model(
+                _ProposePayBillPayload,
+                payload,
+                "Payload thanh toán hóa đơn không hợp lệ theo quy tắc strict.",
+            )
             async with self._session_factory() as db:
                 async with db.begin():
                     draft = await create_bill_draft(
@@ -545,18 +569,10 @@ class ToolGateway:
                     )
 
         elif operation == "CINEMA_CHECKOUT":
-            parsed_cart_id = _parse_uuid_arg(payload.get("cartId"), "Mã giỏ vé không hợp lệ.")
-            raw_ver = payload.get("cartVersion")
-            if type(raw_ver) is not int or raw_ver < 1:
-                raise TrustPayError(
-                    status_code=422,
-                    code="BUSINESS_VALIDATION_FAILED",
-                    message="Phiên bản giỏ vé không hợp lệ.",
-                )
-            validated_c = _ProposeCinemaPayload(
-                cartId=parsed_cart_id,
-                cartVersion=raw_ver,
-                note=note_str,
+            validated_c: _ProposeCinemaPayload = _validate_strict_model(
+                _ProposeCinemaPayload,
+                payload,
+                "Payload đặt vé xem phim không hợp lệ theo quy tắc strict.",
             )
             async with self._session_factory() as db:
                 async with db.begin():
@@ -587,6 +603,11 @@ class ToolGateway:
         self, context: AuthenticatedContext, *, transaction_id: UUID | None = None
     ) -> dict[str, object] | None:
         self._consume_tool_budget()
+        validated: _GetTransactionStatusArgs = _validate_strict_model(
+            _GetTransactionStatusArgs,
+            {"transaction_id": transaction_id},
+            "Mã giao dịch tra cứu không hợp lệ.",
+        )
         async with self._session_factory() as db:
             await self._assert_active_session(db, context.session_id)
             stmt = (
@@ -598,8 +619,8 @@ class ToolGateway:
                 )
                 .where(Transaction.session_id == context.session_id)
             )
-            if transaction_id is not None:
-                stmt = stmt.where(Transaction.id == transaction_id)
+            if validated.transaction_id is not None:
+                stmt = stmt.where(Transaction.id == validated.transaction_id)
             else:
                 stmt = stmt.order_by(
                     Transaction.committed_at.desc(), Transaction.id.desc()
@@ -620,3 +641,162 @@ class ToolGateway:
             }
             await db.rollback()
         return result
+
+    async def get_spending_summary(
+        self, context: AuthenticatedContext
+    ) -> dict[str, object]:
+        self._consume_tool_budget()
+        async with self._session_factory() as db:
+            now = await self._assert_active_session(db, context.session_id)
+            wallet_row = (
+                await db.execute(
+                    select(Wallet).where(
+                        Wallet.session_id == context.session_id,
+                        Wallet.kind == "USER",
+                        Wallet.status == "ACTIVE",
+                    )
+                )
+            ).scalar_one_or_none()
+            if wallet_row is None:
+                await db.rollback()
+                raise TrustPayError(
+                    status_code=503,
+                    code="API_UNAVAILABLE",
+                    message="Không thể đọc dữ liệu ví của phiên hiện tại.",
+                )
+
+            current_period = now.strftime("%Y-%m")
+            prev_year = now.year - 1 if now.month == 1 else now.year
+            prev_month = 12 if now.month == 1 else now.month - 1
+            prev_period = f"{prev_year:04d}-{prev_month:02d}"
+
+            bill_rows = (
+                await db.execute(
+                    select(Bill, Merchant)
+                    .join(
+                        Merchant,
+                        (Merchant.session_id == Bill.session_id)
+                        & (Merchant.id == Bill.merchant_id),
+                    )
+                    .where(
+                        Bill.session_id == context.session_id,
+                        Merchant.category == "UTILITY",
+                    )
+                    .order_by(Bill.period_key.desc(), Bill.id.asc())
+                )
+            ).all()
+
+            current_bill_dto: dict[str, object] | None = None
+            previous_bill_dto: dict[str, object] | None = None
+            for bill, merchant in bill_rows:
+                dto: dict[str, object] = {
+                    "billId": str(bill.id),
+                    "merchantId": str(merchant.id),
+                    "merchantName": merchant.display_name,
+                    "periodKey": bill.period_key,
+                    "amountVnd": int(bill.amount_vnd),
+                    "status": bill.status,
+                    "version": int(bill.version),
+                }
+                if bill.period_key == current_period and current_bill_dto is None:
+                    current_bill_dto = dto
+                elif bill.period_key == prev_period and previous_bill_dto is None:
+                    previous_bill_dto = dto
+            if current_bill_dto is None and bill_rows:
+                b0, m0 = bill_rows[0]
+                current_bill_dto = {
+                    "billId": str(b0.id),
+                    "merchantId": str(m0.id),
+                    "merchantName": m0.display_name,
+                    "periodKey": b0.period_key,
+                    "amountVnd": int(b0.amount_vnd),
+                    "status": b0.status,
+                    "version": int(b0.version),
+                }
+
+            bill_comparison: dict[str, object] | None = None
+            if current_bill_dto is not None:
+                cur_amt = int(str(current_bill_dto["amountVnd"]))
+                prev_amt = (
+                    int(str(previous_bill_dto["amountVnd"]))
+                    if previous_bill_dto is not None
+                    else 0
+                )
+                delta_vnd = cur_amt - prev_amt if prev_amt > 0 else 0
+                delta_tenths = (
+                    int(round((delta_vnd * 1000) / prev_amt)) if prev_amt > 0 else 0
+                )
+                sign = "+" if delta_tenths > 0 else ("-" if delta_tenths < 0 else "")
+                abs_tenths = abs(delta_tenths)
+                pct_str = f"{sign}{abs_tenths // 10},{abs_tenths % 10}%"
+                bill_comparison = {
+                    "currentPeriodKey": str(current_bill_dto["periodKey"]),
+                    "currentAmountVnd": cur_amt,
+                    "currentStatus": str(current_bill_dto["status"]),
+                    "previousPeriodKey": (
+                        str(previous_bill_dto["periodKey"])
+                        if previous_bill_dto is not None
+                        else None
+                    ),
+                    "previousAmountVnd": prev_amt if previous_bill_dto is not None else None,
+                    "deltaVnd": delta_vnd,
+                    "deltaPercentTenths": delta_tenths,
+                    "deltaPercentDisplay": pct_str,
+                }
+
+            tx_rows = (
+                await db.execute(
+                    select(Transaction, Receipt)
+                    .join(
+                        Receipt,
+                        (Receipt.session_id == Transaction.session_id)
+                        & (Receipt.transaction_id == Transaction.id),
+                    )
+                    .where(Transaction.session_id == context.session_id)
+                    .order_by(Transaction.committed_at.desc(), Transaction.id.desc())
+                )
+            ).all()
+
+            paid_session_vnd = 0
+            recent_transactions: list[dict[str, object]] = []
+            for tx, receipt in tx_rows:
+                total = int(tx.total_vnd)
+                paid_session_vnd += total
+                recipient = receipt.display_data.get("recipient", {})
+                recent_transactions.append({
+                    "transactionId": str(tx.id),
+                    "operation": tx.operation,
+                    "recipientDisplayName": str(recipient.get("displayName", "Người nhận")),
+                    "totalVnd": total,
+                    "committedAt": format_utc_datetime(tx.committed_at),
+                    "billId": str(tx.bill_id) if tx.bill_id is not None else None,
+                    "cartId": str(tx.cart_id) if tx.cart_id is not None else None,
+                })
+
+            contact_names = (
+                await db.execute(
+                    select(Contact.normalized_name).where(
+                        Contact.session_id == context.session_id,
+                        Contact.status == "ACTIVE",
+                    )
+                )
+            ).scalars().all()
+            name_counts: dict[str, int] = {}
+            for cname in contact_names:
+                name_counts[cname] = name_counts.get(cname, 0) + 1
+            duplicate_names = sorted(k for k, cnt in name_counts.items() if cnt > 1)
+
+            summary: dict[str, object] = {
+                "walletId": str(wallet_row.id),
+                "balanceVnd": int(wallet_row.balance_vnd),
+                "openingBalanceVnd": int(wallet_row.opening_balance_vnd),
+                "currency": "VND",
+                "paidSessionVnd": paid_session_vnd,
+                "currentBill": current_bill_dto,
+                "previousBill": previous_bill_dto,
+                "billComparison": bill_comparison,
+                "recentTransactions": recent_transactions,
+                "duplicateContactNames": duplicate_names,
+            }
+            await db.rollback()
+        return summary

@@ -9,6 +9,8 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
     await page.goto("/");
     await page.getByTestId("start-demo-btn").click();
 
+    await expect(page).toHaveURL(/\/assistant$/);
+    await page.getByRole("link", { name: "Trang chủ" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByTestId("dashboard-wallet-balance")).toContainText(/10\.000\.000/);
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/10\.000\.000/);
@@ -54,9 +56,6 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("start-demo-btn").click();
-    await expect(page).toHaveURL(/\/dashboard$/);
-
-    await page.getByRole("link", { name: "Trợ lý AI" }).click();
     await expect(page).toHaveURL(/\/assistant$/);
 
     await page.getByTestId("chat-input").fill("Chuyển cho Minh 200 nghìn");

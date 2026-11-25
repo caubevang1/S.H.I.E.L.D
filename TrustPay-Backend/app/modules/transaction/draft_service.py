@@ -12,7 +12,9 @@ from app.core import clock
 from app.core.errors import TrustPayError
 from app.modules.agentshield.guardian import sanitize_user_text
 from app.modules.agentshield.mandate import format_utc_datetime, sha256_canonical
+from app.modules.agentshield.risk import detect_draft_risk_signals
 from app.modules.audit.models import SecurityEvent
+from app.modules.conversation.models import Conversation, Message
 from app.modules.identity.models import DemoSession
 from app.modules.registry.models import Bill, Cart, CartItem, CatalogItem, Contact, Merchant
 from app.modules.shared.constants import (
@@ -201,6 +203,128 @@ def build_cinema_snapshot(
     }
 
 
+def compute_plan_impact(
+    *,
+    spending_plan: dict[str, Any] | None,
+    balance_vnd: int,
+    draft_total_vnd: int,
+    effective_status: str,
+) -> dict[str, Any] | None:
+    if effective_status != "AWAITING_CONFIRMATION" or not isinstance(spending_plan, dict):
+        return None
+    raw_reserved = spending_plan.get("reservedVnd")
+    if type(raw_reserved) is not int or raw_reserved <= 0:
+        return None
+    available_after = max(0, balance_vnd - raw_reserved)
+    breach = max(0, draft_total_vnd - available_after)
+    return {
+        "reservedLabel": str(spending_plan.get("reservedLabel") or "Tiền nhà"),
+        "reservedVnd": raw_reserved,
+        "balanceVnd": balance_vnd,
+        "availableAfterReserveVnd": available_after,
+        "reserveBreachVnd": breach,
+        "exceedsAvailableAfterReserve": breach > 0,
+    }
+
+
+async def _compute_draft_advisories(
+    db: AsyncSession,
+    *,
+    session_id: UUID,
+    draft: TransactionDraft,
+    version_row: DraftVersion,
+    effective_status: str,
+) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    wallet_bal = (
+        await db.execute(
+            select(Wallet.balance_vnd).where(
+                Wallet.session_id == session_id,
+                Wallet.kind == "USER",
+                Wallet.status == "ACTIVE",
+            )
+        )
+    ).scalar_one_or_none()
+    balance_vnd = int(wallet_bal) if wallet_bal is not None else 0
+
+    conv_state: dict[str, Any] = {}
+    conv_id = (
+        await db.execute(
+            select(Message.conversation_id)
+            .where(
+                Message.session_id == session_id,
+                Message.draft_id == draft.id,
+            )
+            .order_by(Message.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if conv_id is not None:
+        raw_state = (
+            await db.execute(
+                select(Conversation.state_data).where(
+                    Conversation.session_id == session_id,
+                    Conversation.id == conv_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if isinstance(raw_state, dict):
+            conv_state = raw_state
+    else:
+        raw_state = (
+            await db.execute(
+                select(Conversation.state_data)
+                .where(
+                    Conversation.session_id == session_id,
+                    Conversation.status == "ACTIVE",
+                )
+                .order_by(Conversation.updated_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if isinstance(raw_state, dict):
+            conv_state = raw_state
+
+    raw_plan = conv_state.get("spendingPlan")
+    spending_plan = raw_plan if isinstance(raw_plan, dict) else None
+    plan_impact = compute_plan_impact(
+        spending_plan=spending_plan,
+        balance_vnd=balance_vnd,
+        draft_total_vnd=int(version_row.total_vnd),
+        effective_status=effective_status,
+    )
+
+    turn_signals: list[dict[str, str]] = []
+    raw_by_draft = conv_state.get("turnRiskByDraft")
+    if isinstance(raw_by_draft, dict):
+        saved = raw_by_draft.get(str(draft.id))
+        if isinstance(saved, list):
+            turn_signals = [dict(s) for s in saved if isinstance(s, dict)]
+
+    contact_names = (
+        await db.execute(
+            select(Contact.normalized_name).where(
+                Contact.session_id == session_id,
+                Contact.status == "ACTIVE",
+            )
+        )
+    ).scalars().all()
+    counts: dict[str, int] = {}
+    for cname in contact_names:
+        counts[cname] = counts.get(cname, 0) + 1
+    dup_names = {k for k, cnt in counts.items() if cnt > 1}
+
+    recipient_info = version_row.snapshot_data.get("display", {}).get("recipient", {})
+    risk_signals = detect_draft_risk_signals(
+        amount_vnd=int(version_row.total_vnd),
+        balance_vnd=balance_vnd,
+        recipient_type=str(recipient_info.get("type", "")),
+        recipient_name=str(recipient_info.get("displayName", "")),
+        duplicate_normalized_names=dup_names,
+        existing_signals=turn_signals,
+    )
+    return plan_impact, risk_signals
+
+
 def draft_dto_from_version(
     *,
     draft: TransactionDraft,
@@ -208,6 +332,8 @@ def draft_dto_from_version(
     effective_status: str,
     confirmation_pending: bool,
     transaction_id: UUID | None,
+    plan_impact: dict[str, Any] | None = None,
+    risk_signals: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     display = version_row.snapshot_data["display"]
     return {
@@ -228,6 +354,8 @@ def draft_dto_from_version(
         "operationDetails": display["operationDetails"],
         "createdAt": format_utc_datetime(draft.created_at),
         "expiresAt": format_utc_datetime(draft.expires_at),
+        "planImpact": plan_impact,
+        "riskSignals": list(risk_signals or []),
     }
 
 
@@ -878,12 +1006,21 @@ async def get_draft_view(
     ):
         effective_status = "EXPIRED"
 
+    plan_impact, risk_signals = await _compute_draft_advisories(
+        db,
+        session_id=session_id,
+        draft=draft,
+        version_row=version_row,
+        effective_status=effective_status,
+    )
     dto = draft_dto_from_version(
         draft=draft,
         version_row=version_row,
         effective_status=effective_status,
         confirmation_pending=confirmation_pending,
         transaction_id=tx_id,
+        plan_impact=plan_impact,
+        risk_signals=risk_signals,
     )
     await db.rollback()
     return dto
@@ -1575,12 +1712,21 @@ async def patch_draft(
         )
         await db.flush()
 
+        plan_impact, risk_signals = await _compute_draft_advisories(
+            db,
+            session_id=session_id,
+            draft=draft,
+            version_row=new_version_row,
+            effective_status=draft.status,
+        )
         return draft_dto_from_version(
             draft=draft,
             version_row=new_version_row,
             effective_status=draft.status,
             confirmation_pending=False,
             transaction_id=None,
+            plan_impact=plan_impact,
+            risk_signals=risk_signals,
         )
 
 

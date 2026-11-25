@@ -41,6 +41,7 @@ export interface DemoSessionData {
   sandbox: true;
   currency: "VND";
   expiresAt: string;
+  seedProfile?: "STEWARD_3M2" | "STANDARD_10M";
 }
 
 export interface WalletData {
@@ -60,6 +61,88 @@ export interface TurnRequest {
   selectedContactId?: string;
 }
 
+export interface BillComparisonDto {
+  currentPeriodKey: string;
+  currentAmountVnd: number;
+  currentStatus: string;
+  previousPeriodKey?: string | null;
+  previousAmountVnd?: number | null;
+  deltaVnd: number;
+  deltaPercentTenths: number;
+  deltaPercentDisplay: string;
+}
+
+export interface SpendingPlanItem {
+  itemId: string;
+  kind: "PAY_BILL" | "TRANSFER";
+  label: string;
+  recipientName: string;
+  amountVnd: number;
+  status: "PLANNED" | "PAID";
+  transactionId?: string | null;
+}
+
+export interface SpendingPlanSegments {
+  reservedVnd: number;
+  paidSessionVnd: number;
+  plannedUnpaidVnd: number;
+  projectedRemainingVnd: number;
+  shortfallVnd: number;
+  totalScaleVnd: number;
+}
+
+export interface SpendingPlanView {
+  schemaVersion: 1;
+  balanceVnd: number;
+  openingBalanceVnd: number;
+  paidSessionVnd: number;
+  reservedLabel: string;
+  reservedVnd: number;
+  reserveExceedsBalance: boolean;
+  availableNowVnd: number;
+  plannedUnpaidVnd: number;
+  shortfallVnd: number;
+  projectedRemainingVnd: number;
+  segments: SpendingPlanSegments;
+  items: SpendingPlanItem[];
+  suggestions: string[];
+  billComparison?: BillComparisonDto | null;
+  updatedAt: string;
+}
+
+export interface RiskSignalDto {
+  code: "URGENCY_MANIPULATION_SIGNAL" | "DUPLICATE_CONTACT_NAME" | "HIGH_AMOUNT_NEAR_LIMIT";
+  severity: "MEDIUM" | "HIGH";
+  title: string;
+  message: string;
+}
+
+export interface ShieldTraceSummary {
+  correlationId: string;
+  privacySanitized: boolean;
+  redactedCredentialCount: number;
+  modelId: string;
+  promptVersion: string;
+  authority: string;
+  toolsCalled: string[];
+  provenanceTags: string[];
+  untrustedQuarantined: boolean;
+  warningTags: string[];
+  policyDecision: string;
+  reasonCode: string;
+  policyVersion: string;
+  riskSignalCodes: string[];
+}
+
+export interface PlanImpactDto {
+  reservedLabel: string;
+  reservedVnd: number;
+  balanceVnd: number;
+  availableAfterReserveVnd: number;
+  reserveBreachVnd: number;
+  exceedsAvailableAfterReserve: boolean;
+}
+
 export interface TurnResponseData {
   conversationId: string;
   responseId: string;
@@ -69,6 +152,10 @@ export interface TurnResponseData {
   draftId: string | null;
   reasonCode: string | null;
   contactOptions: ContactOption[];
+  spendingPlan?: SpendingPlanView | null;
+  billComparison?: BillComparisonDto | null;
+  riskSignals?: RiskSignalDto[];
+  shieldTraceSummary?: ShieldTraceSummary | null;
 }
 
 export interface CartLine {
@@ -108,6 +195,8 @@ export interface DraftData {
     | { cartId: string; cartVersion: number; items: CartLine[] };
   createdAt: string;
   expiresAt: string;
+  planImpact?: PlanImpactDto | null;
+  riskSignals?: RiskSignalDto[];
 }
 
 export interface ReceiptDto {
@@ -169,6 +258,8 @@ export interface SecurityEventItem {
   reasonCode: string | null;
   confirmationStatus: ConfirmationStatus | null;
   policyVersion: string | null;
+  snapshotHashPrefix?: string | null;
+  safeMetadata?: Record<string, unknown>;
   transactionId: string | null;
   createdAt: string;
 }

@@ -14,6 +14,11 @@ Thư mục này tổng hợp việc đã làm, bằng chứng, việc đang vư�
 
 Mốc trong bảng là kế hoạch, không phải trạng thái nghiệm thu. Đối chiếu [Master Timeline](../14.%20Master%20timelines.md) và [Resource & Staffing Plan](../15.%20Resource%20%26%20Staffing%20Plan.md) khi chuyển mốc hoặc đổi người phụ trách.
 
+## Rà soát giữa các mốc & Nâng cấp
+
+- [Review 1 — Sửa lỗi và chuẩn bị M5](review1/README.md) · [Báo cáo tổng hợp](review1/report.md) — Chặng 1 (25/11/2026): đã hoàn tất `R1-01`–`R1-13` trên bản ứng viên local (`57/57` backend pytest PG16, `16/16` Playwright E2E, `next build` `16.4.6` sạch & `0` prod vulnerabilities, isolation `3/3`, rollout `4/4`; riêng Docker `node:22-alpine` pull local timeout do proxy Docker Desktop -> xác nhận image trên CI `release-images.yml`); `R1-14`–`R1-15` chờ sau Review 2 (`UP-14`). Sẵn sàng mở Upgrade Sprint (`27/11`).
+- [Nâng cấp TrustPay — Quản gia Chi tiêu có Hiến pháp An toàn](Upgrade/README.md) · [Kế hoạch thực thi & Lịch 2 ngày](Upgrade/PLAN-M5.md) · [Biên bản Review 2 (`UP-14`)](review2/README.md) — Chặng 2–3: đã hoàn tất Upgrade Sprint local Tier S & Tier A (`UP-01`–`UP-04`, `UP-06`–`UP-14` phần code/contracts/tests/docs: `61/61` backend `pytest` PG16, `0` lỗi Ruff/Mypy/ESLint/TSC, `next build` `16.4.6` sạch & `0` prod vulnerabilities, `16/16` Playwright `STANDARD_10M` + `2/2` Playwright `STEWARD_3M2`); còn chờ commit/push + rollout EC2 `live` + kiểm mic/loa thật `M4-07`, mở **M5 (`R1-14`–`R1-15`)** và **Tier B (`UP-05`)**.
+
 ## Cách ghi mỗi ngày
 
 1. **Đầu ngày:** Tạo `dayN/README.md` nếu chưa có và thêm liên kết vào bảng trên. Ghi ngày theo UTC+7, mốc liên quan và các đầu ra ưu tiên. `dayN` là số thứ tự nhật ký; M0–M8 là mốc kế hoạch, không nhất thiết trùng số ngày.

@@ -80,8 +80,30 @@ class QuerySlots(_StrictBase):
         "TRANSACTION_STATUS",
         "RECENT_HISTORY",
         "CAPABILITY_HELP",
+        "SPENDING_SUMMARY",
+        "BILL_COMPARISON",
     ]
     transactionRef: TxRefText | None = None
+
+
+class PlannedTransferSlot(_StrictBase):
+    recipientName: ShortText
+    amountVnd: Annotated[int, Field(ge=1)] | None = None
+    remove: bool | None = None
+
+
+class SpendingPlanSlots(_StrictBase):
+    reservedVnd: Annotated[int, Field(ge=0)] | None = None
+    reservedLabel: ShortText | None = None
+    includeElectricityBill: bool | None = None
+    plannedTransfers: Annotated[list[PlannedTransferSlot], Field(max_length=5)] = Field(
+        default_factory=list
+    )
+    immediateAction: Literal["NONE", "PAY_BILL", "TRANSFER"] = "NONE"
+    immediateRecipientName: ShortText | None = None
+    immediateAmountVnd: Annotated[int, Field(ge=1)] | None = None
+    resetPlan: bool | None = None
+    amountAmbiguous: bool | None = None
 
 
 class CancelSlots(_StrictBase):
@@ -207,10 +229,66 @@ class UnknownProposal(_StrictBase):
         return self
 
 
+class SpendingPlanProposal(_StrictBase):
+    intent: Literal["SPENDING_PLAN"]
+    status: Literal["PLAN_ONLY", "PLAN_AND_DRAFT", "NEED_CLARIFICATION"]
+    slots: SpendingPlanSlots
+    missingFields: Annotated[
+        list[Literal["amountVnd", "reservedVnd", "recipientName"]],
+        Field(max_length=3),
+    ]
+    clarifyingQuestion: QuestionText | None = None
+
+    @model_validator(mode="after")
+    def validate_spending_plan(self) -> Self:
+        if (
+            self.slots.reservedVnd is not None
+            and type(self.slots.reservedVnd) is not int
+        ):
+            raise ValueError("reservedVnd must be strict int")
+        if (
+            self.slots.immediateAmountVnd is not None
+            and not _is_strict_positive_int(self.slots.immediateAmountVnd)
+        ):
+            raise ValueError("immediateAmountVnd must be strict positive int")
+        for tf in self.slots.plannedTransfers:
+            if tf.amountVnd is not None and not _is_strict_positive_int(tf.amountVnd):
+                raise ValueError("planned transfer amountVnd must be strict positive int")
+
+        if self.status == "PLAN_ONLY":
+            if (
+                self.slots.amountAmbiguous is True
+                or self.slots.immediateAction != "NONE"
+                or self.missingFields
+                or self.clarifyingQuestion is not None
+            ):
+                raise ValueError("PLAN_ONLY cannot carry missingFields or immediateAction")
+        elif self.status == "PLAN_AND_DRAFT":
+            if (
+                self.slots.amountAmbiguous is True
+                or self.slots.immediateAction == "NONE"
+                or self.missingFields
+                or self.clarifyingQuestion is not None
+            ):
+                raise ValueError("PLAN_AND_DRAFT requires immediateAction PAY_BILL or TRANSFER")
+            if self.slots.immediateAction == "TRANSFER" and (
+                not self.slots.immediateRecipientName
+                or self.slots.immediateAmountVnd is None
+            ):
+                raise ValueError("PLAN_AND_DRAFT TRANSFER requires recipient and amount")
+        else:
+            if not self.missingFields or self.clarifyingQuestion is None:
+                raise ValueError(
+                    "NEED_CLARIFICATION SPENDING_PLAN requires missingFields and question"
+                )
+        return self
+
+
 AgentProposal = Annotated[
     TransferProposal
     | PayBillProposal
     | CinemaCheckoutProposal
+    | SpendingPlanProposal
     | QueryProposal
     | CancelProposal
     | UnknownProposal,

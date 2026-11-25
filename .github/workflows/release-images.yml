@@ -26,20 +26,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run isolation & repository hygiene gate
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run isolation, artifact & repository hygiene gate (R1-05 / R1-06)
         run: |
           set -euo pipefail
-          test -f TrustPay-Frontend/THIRD_PARTY_NOTICES.md
           test ! -f .env
-          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
-            echo ".env must never be tracked by git" >&2
-            exit 1
-          fi
-          ! grep -rnE "TrustPay-Arena|shield_off|SHIELD_OFF|/arena/runs" \
-            TrustPay-Backend/app \
-            TrustPay-Backend/Dockerfile \
-            TrustPay-Infrastructure/compose.demo.yml \
-            TrustPay-Frontend/src
+          bash TrustPay-Infrastructure/scripts/check-isolation.sh
+          bash TrustPay-Infrastructure/scripts/test-check-isolation.sh
 
       - name: Normalize lowercase GHCR owner and tags
         id: meta
@@ -54,6 +50,86 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Build backend candidate image locally for VT-13 verification
+        uses: docker/build-push-action@v6
+        with:
+          context: TrustPay-Backend
+          file: TrustPay-Backend/Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: |
+            ${{ steps.meta.outputs.backend_repo }}:${{ steps.meta.outputs.sha_tag }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Verify backend candidate image (VT-13 UID, hygiene, route inventory)
+        run: |
+          set -euo pipefail
+          IMAGE="${{ steps.meta.outputs.backend_repo }}:${{ steps.meta.outputs.sha_tag }}"
+          UID_ACTUAL="$(docker run --rm --entrypoint sh "$IMAGE" -c 'id -u')"
+          test "$UID_ACTUAL" = "10001"
+          docker run --rm --entrypoint sh "$IMAGE" -c '
+            set -eu
+            ffprobe -version >/dev/null
+            test ! -d /app/poc
+            test ! -d /app/tests
+            set +e
+            grep -rnE "TrustPay-Arena|trustpay_arena|shield_off|SHIELD_OFF|/arena/runs" /app/app
+            rc=$?
+            set -e
+            test "$rc" -eq 1
+          '
+          docker run --rm --entrypoint python3 "$IMAGE" -c '
+          from app.core.config import Settings
+          from app.main import create_app
+          app = create_app(Settings(environment="test", expose_openapi=False, enable_internal_readyz=False), use_null_pool=True)
+          spec = app.openapi()
+          routes = sorted((m.upper(), p) for p, ms in spec["paths"].items() for m in ms if m.lower() in {"get","post","patch","put","delete"})
+          assert len(routes) == 18, f"Unexpected route count: {routes}"
+          for _, p in routes:
+              low = p.lower()
+              for banned in ("arena", "shield", "reconcil", "admin", "debug", "override", "docs"):
+                  assert banned not in low, f"Forbidden route in candidate image: {p}"
+          print("OK: backend image route inventory verified (18 routes, 0 forbidden)")
+          '
+
+      - name: Build frontend candidate image locally for VT-13 verification
+        uses: docker/build-push-action@v6
+        with:
+          context: TrustPay-Frontend
+          file: TrustPay-Frontend/Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: |
+            ${{ steps.meta.outputs.frontend_repo }}:${{ steps.meta.outputs.sha_tag }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Verify frontend candidate image (VT-13 UID, bundle hygiene, artifact)
+        run: |
+          set -euo pipefail
+          IMAGE="${{ steps.meta.outputs.frontend_repo }}:${{ steps.meta.outputs.sha_tag }}"
+          UID_ACTUAL="$(docker run --rm --entrypoint sh "$IMAGE" -c 'id -u')"
+          test "$UID_ACTUAL" = "10001"
+          docker run --rm --entrypoint sh "$IMAGE" -c '
+            set -eu
+            test -f /app/server.js
+            test -f /app/THIRD_PARTY_NOTICES.md
+            set +e
+            grep -rnE "/arena/runs|SHIELD_OFF|shield_off|trustpay_arena" /app/server.js /app/.next/server /app/.next/static
+            rc=$?
+            set -e
+            test "$rc" -eq 1
+          '
+          if docker run --rm --entrypoint sh "$IMAGE" -c 'test -f /app/public/arena-report.v1.json'; then
+            TMP_REPORT="$(mktemp)"
+            docker run --rm --entrypoint cat "$IMAGE" /app/public/arena-report.v1.json > "$TMP_REPORT"
+            (cd TrustPay-Arena && uv run python exporter/validate_report.py "$TMP_REPORT")
+            rm -f "$TMP_REPORT"
+          fi
+
       - name: Log in to GitHub Container Registry
         if: env.SHOULD_PUSH == 'true'
         uses: docker/login-action@v3
@@ -62,64 +138,44 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build backend image (linux/amd64)
-        id: build_backend
+      - name: Push verified backend image to GHCR
+        id: push_backend
+        if: env.SHOULD_PUSH == 'true'
         uses: docker/build-push-action@v6
         with:
           context: TrustPay-Backend
           file: TrustPay-Backend/Dockerfile
           platforms: linux/amd64
-          push: ${{ env.SHOULD_PUSH == 'true' }}
-          load: ${{ env.SHOULD_PUSH != 'true' }}
+          push: true
           tags: |
             ${{ steps.meta.outputs.backend_repo }}:${{ steps.meta.outputs.sha_tag }}
           cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
 
-      - name: Verify loaded backend image (dry-run)
-        if: env.SHOULD_PUSH != 'true'
-        run: |
-          set -euo pipefail
-          IMAGE="${{ steps.meta.outputs.backend_repo }}:${{ steps.meta.outputs.sha_tag }}"
-          UID_ACTUAL="$(docker run --rm --entrypoint sh "$IMAGE" -c 'id -u')"
-          test "$UID_ACTUAL" = "10001"
-          docker run --rm --entrypoint sh "$IMAGE" -c 'ffprobe -version >/dev/null && test ! -d /app/poc && test ! -d /app/tests'
-
-      - name: Build frontend image (linux/amd64)
-        id: build_frontend
+      - name: Push verified frontend image to GHCR
+        id: push_frontend
+        if: env.SHOULD_PUSH == 'true'
         uses: docker/build-push-action@v6
         with:
           context: TrustPay-Frontend
           file: TrustPay-Frontend/Dockerfile
           platforms: linux/amd64
-          push: ${{ env.SHOULD_PUSH == 'true' }}
-          load: ${{ env.SHOULD_PUSH != 'true' }}
+          push: true
           tags: |
             ${{ steps.meta.outputs.frontend_repo }}:${{ steps.meta.outputs.sha_tag }}
           cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
-
-      - name: Verify loaded frontend image (dry-run)
-        if: env.SHOULD_PUSH != 'true'
-        run: |
-          set -euo pipefail
-          IMAGE="${{ steps.meta.outputs.frontend_repo }}:${{ steps.meta.outputs.sha_tag }}"
-          UID_ACTUAL="$(docker run --rm --entrypoint sh "$IMAGE" -c 'id -u')"
-          test "$UID_ACTUAL" = "10001"
-          docker run --rm --entrypoint sh "$IMAGE" -c 'test -f /app/server.js && test -f /app/THIRD_PARTY_NOTICES.md'
 
       - name: Publish immutable digest summary
         env:
           SHA_TAG: ${{ steps.meta.outputs.sha_tag }}
           BACKEND_REPO: ${{ steps.meta.outputs.backend_repo }}
-          BACKEND_DIGEST: ${{ steps.build_backend.outputs.digest }}
+          BACKEND_DIGEST: ${{ steps.push_backend.outputs.digest }}
           FRONTEND_REPO: ${{ steps.meta.outputs.frontend_repo }}
-          FRONTEND_DIGEST: ${{ steps.build_frontend.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.push_frontend.outputs.digest }}
         run: |
           {
             printf '### TrustPay Release Images (%s)\n' "$SHA_TAG"
             if [ "$SHOULD_PUSH" = "true" ]; then
-              printf '%s\n' '- Published to GHCR private (`linux/amd64`). Pin these exact digests in `release.env`:'
+              printf '%s\n' '- Verified VT-13 & published to GHCR private (`linux/amd64`). Pin these exact digests in `release.env`:'
               printf '%s\n' '```dotenv'
               printf 'BACKEND_IMAGE=%s@%s\n' "$BACKEND_REPO" "$BACKEND_DIGEST"
               printf 'FRONTEND_IMAGE=%s@%s\n' "$FRONTEND_REPO" "$FRONTEND_DIGEST"

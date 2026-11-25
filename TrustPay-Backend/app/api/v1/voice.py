@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import asyncio
 import re
-from contextlib import nullcontext
 from typing import Annotated
 from uuid import UUID
 
@@ -54,11 +52,6 @@ def _get_tts_adapter(request: Request) -> TTSProviderPort:
     if adapter is not None:
         return adapter  # type: ignore[no-any-return]
     return MockTTSAdapter()
-
-
-def _get_provider_semaphore(request: Request) -> asyncio.Semaphore | None:
-    sem = getattr(request.app.state, "provider_semaphore", None)
-    return sem if isinstance(sem, asyncio.Semaphore) else None
 
 
 def _get_tts_rate_limiter(request: Request) -> SlidingWindowRateLimiter | None:
@@ -265,13 +258,10 @@ async def transcribe_voice_endpoint(
 
     settings: Settings = request.app.state.settings
     stt_adapter = _get_stt_adapter(request)
-    sem = _get_provider_semaphore(request)
-    ctx_mgr = sem if sem is not None else nullcontext()
-    async with ctx_mgr:
-        raw_transcript = await stt_adapter.transcribe_webm_opus(
-            clip_bytes=clip_bytes,
-            timeout_seconds=settings.stt_timeout_seconds,
-        )
+    raw_transcript = await stt_adapter.transcribe_webm_opus(
+        clip_bytes=clip_bytes,
+        timeout_seconds=settings.stt_timeout_seconds,
+    )
 
     cleaned_transcript = sanitize_user_text(raw_transcript).strip()[:2000]
     if not cleaned_transcript:
@@ -409,13 +399,10 @@ async def synthesize_speech_endpoint(
     tts_adapter = _get_tts_adapter(request)
     ssml = build_safe_ssml(speech_text, voice_id=tts_adapter.voice_id)
 
-    sem = _get_provider_semaphore(request)
-    ctx_mgr = sem if sem is not None else nullcontext()
-    async with ctx_mgr:
-        mp3_bytes = await tts_adapter.synthesize_mp3(
-            ssml_payload=ssml,
-            timeout_seconds=settings.tts_timeout_seconds,
-        )
+    mp3_bytes = await tts_adapter.synthesize_mp3(
+        ssml_payload=ssml,
+        timeout_seconds=settings.tts_timeout_seconds,
+    )
 
     return Response(
         content=mp3_bytes,

@@ -28,11 +28,22 @@ from app.modules.transaction.models import (
 class ReconciliationSummary:
     scanned: int = 0
     expired_count: int = 0
+    would_expire_count: int = 0
     skipped_locked: int = 0
     skipped_not_expired: int = 0
     skipped_has_transaction: int = 0
     skipped_not_pending: int = 0
+    error_count: int = 0
     dry_run: bool = False
+
+
+_LOCK_CONTENTION_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
+
+
+def _is_lock_contention_error(exc: SQLAlchemyError) -> bool:
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return isinstance(sqlstate, str) and sqlstate in _LOCK_CONTENTION_SQLSTATES
 
 
 async def reconcile_expired_pending_confirmations(
@@ -75,6 +86,7 @@ async def reconcile_expired_pending_confirmations(
     summary.scanned = len(candidates)
 
     for session_id, request_id, draft_id in candidates:
+        marked_expired = False
         try:
             async with session_factory() as db:
                 async with db.begin():
@@ -156,7 +168,7 @@ async def reconcile_expired_pending_confirmations(
                         continue
 
                     if dry_run:
-                        summary.expired_count += 1
+                        summary.would_expire_count += 1
                         continue
 
                     mandate.status = "EXPIRED"
@@ -179,9 +191,14 @@ async def reconcile_expired_pending_confirmations(
                             created_at=now,
                         )
                     )
-                    summary.expired_count += 1
-        except SQLAlchemyError:
-            summary.skipped_locked += 1
+                    marked_expired = True
+            if marked_expired:
+                summary.expired_count += 1
+        except SQLAlchemyError as exc:
+            if _is_lock_contention_error(exc):
+                summary.skipped_locked += 1
+            else:
+                summary.error_count += 1
 
     return summary
 
@@ -213,6 +230,8 @@ def main() -> None:
     args = parser.parse_args()
     summary = asyncio.run(_run_cli(limit=args.limit, dry_run=args.dry_run))
     print(json.dumps(asdict(summary), separators=(",", ":")))
+    if summary.error_count > 0:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

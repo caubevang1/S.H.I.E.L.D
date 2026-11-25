@@ -46,11 +46,11 @@ jobs:
       - name: Lint, typecheck, architecture, unit, and contract tests
         working-directory: TrustPay-Backend
         run: |
-          uv run ruff check app tests
-          uv run mypy app tests
+          uv run ruff check app tests scripts
+          uv run mypy app tests scripts
           uv run pytest -v tests/architecture tests/unit tests/contract
 
-      - name: Provision PG16 roles & run M1 integration tests
+      - name: Provision PG16 roles & run integration tests
         working-directory: TrustPay-Backend
         env:
           PGPASSWORD: ci_bootstrap_pw
@@ -83,7 +83,7 @@ jobs:
         working-directory: TrustPay-Frontend
         run: pnpm install --frozen-lockfile
 
-      - name: ESLint, TypeScript check, and Next.js production build
+      - name: ESLint, TypeScript check, production build & prod audit
         working-directory: TrustPay-Frontend
         env:
           NEXT_PUBLIC_MOCK_API: "false"
@@ -91,15 +91,126 @@ jobs:
           pnpm exec eslint .
           pnpm exec tsc --noEmit
           pnpm build
+          pnpm audit --prod --audit-level=high
 
       - name: Verify notice file and absence of forbidden Arena runner / Clerk calls
         working-directory: TrustPay-Frontend
         run: |
           test -f THIRD_PARTY_NOTICES.md
-          ! grep -rnE "arena/runs|@clerk" src/
+          set +e
+          grep -rnE "arena/runs|@clerk" src/
+          rc=$?
+          set -e
+          test "$rc" -eq 1
+
+  e2e-protected:
+    name: Playwright Protected Flow E2E (PG16 + Mock Provider)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: trustpay_bootstrap
+          POSTGRES_PASSWORD: ci_bootstrap_pw
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U trustpay_bootstrap"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system tools (ffmpeg/ffprobe & pg client)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg postgresql-client
+
+      - name: Setup uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.22.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: TrustPay-Frontend/pnpm-lock.yaml
+
+      - name: Install backend & frontend dependencies
+        run: |
+          (cd TrustPay-Backend && uv sync --locked)
+          (cd TrustPay-Frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium)
+
+      - name: Provision PG16 DB & run Alembic migrations
+        working-directory: TrustPay-Backend
+        env:
+          PGPASSWORD: ci_bootstrap_pw
+          MIGRATION_DATABASE_URL: postgresql+psycopg://trustpay_migrator:ci_migrator_pw@127.0.0.1:5432/trustpay_e2e
+        run: |
+          psql -h 127.0.0.1 -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE trustpay_migrator LOGIN PASSWORD 'ci_migrator_pw';"
+          psql -h 127.0.0.1 -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE trustpay_runtime LOGIN PASSWORD 'ci_runtime_pw';"
+          psql -h 127.0.0.1 -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE trustpay_e2e OWNER trustpay_migrator;"
+          psql -h 127.0.0.1 -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1 -c "REVOKE ALL ON DATABASE trustpay_e2e FROM PUBLIC; GRANT CONNECT ON DATABASE trustpay_e2e TO trustpay_runtime;"
+          uv run alembic upgrade head
+
+      - name: Build Next.js production bundle & start stack for Playwright (Legacy 10M + Upgrade 3.2M)
+        env:
+          TRUSTPAY_ENVIRONMENT: test
+          TRUSTPAY_DATABASE_URL: postgresql+psycopg://trustpay_runtime:ci_runtime_pw@127.0.0.1:5432/trustpay_e2e
+          TRUSTPAY_ALLOWED_ORIGINS_RAW: http://localhost:3000
+          TRUSTPAY_COOKIE_SECURE: "true"
+          TRUSTPAY_ENABLE_INTERNAL_READYZ: "true"
+          TRUSTPAY_PUBLIC_CONFIRM_ENABLED: "true"
+          TRUSTPAY_PROVIDER_MODE: mock
+          TRUSTPAY_EXPECTED_ALEMBIC_REVISION: 0003_m4_cart_items_grants
+          TRUSTPAY_MANDATE_HMAC_KEY: ci-playwright-qa-mandate-hmac-key-32b!!
+          TRUSTPAY_SESSION_RATE_LIMIT_MAX: "100"
+          BACKEND_ORIGIN: http://127.0.0.1:8000
+          NEXT_PUBLIC_MOCK_API: "false"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -euo pipefail
+          (cd TrustPay-Frontend && pnpm build)
+
+          # 1. Run M2-M4 & R1 E2E suite on STANDARD_10M seed profile
+          (cd TrustPay-Backend && TRUSTPAY_SEED_PROFILE=STANDARD_10M uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 >/tmp/be-e2e-10m.log 2>&1) &
+          BE_PID=$!
+          (cd TrustPay-Frontend && pnpm start -p 3000 >/tmp/fe-e2e.log 2>&1) &
+          FE_PID=$!
+          cleanup() {
+            kill "${BE_PID}" "${FE_PID}" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/readyz >/dev/null && curl -fsS http://127.0.0.1:3000/ >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/readyz
+          (cd TrustPay-Frontend && pnpm exec playwright test e2e/m2-protected-transfer.spec.ts e2e/m3-agentshield-hardening.spec.ts e2e/m4-voice-and-variants.spec.ts e2e/r1-review1-regressions.spec.ts --reporter=list)
+
+          # 2. Restart backend with default STEWARD_3M2 profile and run Upgrade E2E suite
+          kill "${BE_PID}" 2>/dev/null || true
+          wait "${BE_PID}" 2>/dev/null || true
+          (cd TrustPay-Backend && TRUSTPAY_SEED_PROFILE=STEWARD_3M2 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 >/tmp/be-e2e-3m2.log 2>&1) &
+          BE_PID=$!
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/readyz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          (cd TrustPay-Frontend && pnpm exec playwright test e2e/up-steward-upgrade.spec.ts --reporter=list)
 
   isolation-check:
-    name: Arena Isolation & Artifact Schema Gate
+    name: Arena Isolation, Rollout & Artifact Schema Gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,12 +219,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Verify public stack contains zero Arena OFF/runner artifacts
+      - name: Run public isolation gate & negative self-tests (R1-05)
         run: |
-          ! grep -rnE "TrustPay-Arena|shield_off|SHIELD_OFF|/arena/runs" TrustPay-Backend/app TrustPay-Infrastructure/compose.demo.yml
-          test ! -d frontend && test ! -d backend
+          bash TrustPay-Infrastructure/scripts/check-isolation.sh
+          bash TrustPay-Infrastructure/scripts/test-check-isolation.sh
+          bash TrustPay-Infrastructure/scripts/test-ec2-rollout.sh
 
-      - name: Validate Arena exporter with empty baseline report
+      - name: Validate Arena exporter with empty baseline & packaged artifact if present (R1-06)
         run: |
           cd TrustPay-Arena
           uv run python exporter/validate_report.py ../TrustPay-Contracts/examples/arena-report-empty-valid.json
+          if [ -f ../TrustPay-Frontend/public/arena-report.v1.json ]; then
+            uv run python exporter/validate_report.py ../TrustPay-Frontend/public/arena-report.v1.json
+          fi

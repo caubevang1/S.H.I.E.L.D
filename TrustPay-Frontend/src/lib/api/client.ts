@@ -333,8 +333,39 @@ export const trustPayClient = {
   confirmDraft(
     draftId: string,
     idempotencyKey: string,
-    body: { expectedVersion: number; demoPin: string }
+    body: { expectedVersion: number; demoPin: string },
+    options?: { simulateNetworkDrop?: boolean }
   ): Promise<ConfirmationResult> {
+    if (options?.simulateNetworkDrop) {
+      return requestJson<ConfirmationResult>(`/api/v1/drafts/${draftId}/confirm`, {
+        method: "POST",
+        deadlineKind: "confirm",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body,
+      }).then(
+        () => {
+          throw new TrustPayApiError({
+            status: 0,
+            code: "CONFIRMATION_OUTCOME_UNAVAILABLE",
+            message:
+              "Mô phỏng mất phản hồi mạng phía trình duyệt sau khi gửi lệnh. Đang tra cứu chỉ đọc...",
+            isNetworkOrTimeout: true,
+          });
+        },
+        (err) => {
+          if (err instanceof TrustPayApiError && err.status >= 400 && err.status < 500) {
+            throw err;
+          }
+          throw new TrustPayApiError({
+            status: 0,
+            code: "CONFIRMATION_OUTCOME_UNAVAILABLE",
+            message:
+              "Mô phỏng mất phản hồi mạng phía trình duyệt sau khi gửi lệnh. Đang tra cứu chỉ đọc...",
+            isNetworkOrTimeout: true,
+          });
+        }
+      );
+    }
     return requestJson<ConfirmationResult>(`/api/v1/drafts/${draftId}/confirm`, {
       method: "POST",
       deadlineKind: "confirm",

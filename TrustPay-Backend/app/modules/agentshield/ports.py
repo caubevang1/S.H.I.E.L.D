@@ -54,3 +54,7 @@ class ToolGatewayPort(Protocol):
     async def get_transaction_status(
         self, context: AuthenticatedContext, *, transaction_id: UUID | None = None
     ) -> dict[str, object] | None: ...
+
+    async def get_spending_summary(
+        self, context: AuthenticatedContext
+    ) -> dict[str, object]: ...

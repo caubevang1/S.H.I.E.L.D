@@ -147,6 +147,7 @@ async def test_vt11_correlation_chain_and_zero_canary_leak() -> None:
             enable_internal_readyz=True,
             expected_alembic_revision="0003_m4_cart_items_grants",
             public_confirm_enabled=True,
+            seed_profile="STANDARD_10M",
             demo_pin=canary_pin,
             mandate_hmac_key=canary_hmac,
             session_rate_limit_max=50,

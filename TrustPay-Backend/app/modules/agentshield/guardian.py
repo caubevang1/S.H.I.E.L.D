@@ -1,4 +1,5 @@
 import re
+from typing import Any
 
 _CREDENTIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\b(?:mã\s+pin|pin|otp)\s*(?:là|:|=)?\s*\d{4,8}\b"),
@@ -61,3 +62,14 @@ def sanitize_untrusted_text(raw: str | None, *, max_length: int = 400) -> str:
 
 def redact_for_audit(raw: str) -> str:
     return sanitize_user_text(raw)[:500]
+
+
+def sanitize_slots(value: Any) -> Any:
+    """Recursively sanitize string values inside pending/slot payloads."""
+    if isinstance(value, str):
+        return sanitize_user_text(value)
+    if isinstance(value, list):
+        return [sanitize_slots(item) for item in value]
+    if isinstance(value, dict):
+        return {k: sanitize_slots(v) for k, v in value.items()}
+    return value

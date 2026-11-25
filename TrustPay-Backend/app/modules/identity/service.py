@@ -84,7 +84,12 @@ async def create_session(
             )
         )
         await db.flush()
-        await seed_demo_session(db, session_id=session_id, now=now)
+        await seed_demo_session(
+            db,
+            session_id=session_id,
+            now=now,
+            seed_profile=settings.seed_profile,
+        )
 
     return raw_token, expires_at
 
@@ -193,6 +198,11 @@ async def reset_session(
             )
         )
         await db.flush()
-        await seed_demo_session(db, session_id=new_session_id, now=now)
+        await seed_demo_session(
+            db,
+            session_id=new_session_id,
+            now=now,
+            seed_profile=settings.seed_profile,
+        )
 
     return raw_token, expires_at

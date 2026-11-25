@@ -1046,7 +1046,11 @@ async def _execute_t2_transfer(
                     policy_version=POLICY_VERSION,
                     snapshot_hash=ver_row.snapshot_hash,
                     transaction_id=tx_id,
-                    safe_metadata={"totalVnd": total},
+                    safe_metadata={
+                        "totalVnd": total,
+                        "ledgerBalanced": True,
+                        "mandateStatus": "CONSUMED",
+                    },
                     created_at=now,
                 ),
             ])

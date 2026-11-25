@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -24,14 +25,20 @@ from app.modules.agent.schemas import (
     InvalidProposalError,
     PayBillProposal,
     QueryProposal,
+    SpendingPlanProposal,
     TransferProposal,
     get_cart_selection_json_schema,
     get_intent_json_schema,
     validate_agent_proposal_json,
     validate_cart_selection_json,
 )
+from app.modules.agent.steward import (
+    format_steward_answer,
+    reconcile_and_compute_spending_plan,
+)
 from app.modules.agentshield.guardian import (
     detect_untrusted_signals,
+    sanitize_slots,
     sanitize_untrusted_text,
     sanitize_user_text,
 )
@@ -41,6 +48,9 @@ from langgraph.runtime import Runtime
 
 MAX_PLANNING_ROUNDS = 3
 MAX_CONTEXT_CHARS = 4_000
+_CANONICAL_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
 
 
 class TurnInput(TypedDict):
@@ -49,6 +59,7 @@ class TurnInput(TypedDict):
     history_window: tuple[RedactedTurn, ...]
     pending_state: PendingDialogueState | None
     active_draft_ref: ActiveDraftSummary | None
+    spending_plan: NotRequired[dict[str, object] | None]
 
 
 class TurnState(TurnInput):
@@ -60,6 +71,11 @@ class TurnState(TurnInput):
     merged_note: NotRequired[str]
     merged_bill_period: NotRequired[str]
     merged_cinema_slots: NotRequired[dict[str, object]]
+    steward_slots: NotRequired[dict[str, object]]
+    bill_comparison: NotRequired[dict[str, object] | None]
+    tools_called: NotRequired[list[str]]
+    provenance_tags: NotRequired[list[str]]
+    untrusted_quarantined: NotRequired[bool]
     resolved_contact: NotRequired[dict[str, str] | None]
     resolved_bill: NotRequired[dict[str, object] | None]
     cinema_catalog_bundle: NotRequired[dict[str, object]]
@@ -67,6 +83,14 @@ class TurnState(TurnInput):
     quoted_cart: NotRequired[dict[str, object]]
     route_target: NotRequired[str]
     result: NotRequired[AgentTurnResult]
+
+
+def _append_unique(existing: list[str] | None, *items: str) -> list[str]:
+    out = list(existing or [])
+    for item in items:
+        if item and item not in out:
+            out.append(item)
+    return out
 
 
 def _utc_now_iso() -> str:
@@ -82,23 +106,46 @@ def _build_bounded_user_payload(
     text_redacted: str,
     pending_state: PendingDialogueState | None,
     history_window: tuple[RedactedTurn, ...],
+    spending_plan: dict[str, object] | None = None,
 ) -> str:
     pending_block = ""
     if pending_state is not None:
         pending_summary = {
             "pendingIntent": pending_state.pending_intent,
-            "slots": pending_state.slots,
+            "slots": sanitize_slots(pending_state.slots),
             "missingFields": pending_state.missing_fields,
         }
         pending_json = json.dumps(pending_summary, ensure_ascii=False)
         pending_block = f"<pending_state>{pending_json}</pending_state>\n"
 
+    plan_block = ""
+    if isinstance(spending_plan, dict) and spending_plan:
+        raw_items = spending_plan.get("items")
+        compact_items: list[dict[str, object]] = []
+        if isinstance(raw_items, list):
+            for entry in raw_items[:5]:
+                if isinstance(entry, dict):
+                    compact_items.append({
+                        "kind": entry.get("kind"),
+                        "recipientName": entry.get("recipientName"),
+                        "amountVnd": entry.get("amountVnd"),
+                        "status": entry.get("status"),
+                    })
+        plan_summary = {
+            "reservedLabel": spending_plan.get("reservedLabel"),
+            "reservedVnd": spending_plan.get("reservedVnd"),
+            "items": compact_items,
+        }
+        plan_json = json.dumps(plan_summary, ensure_ascii=False)
+        plan_block = f"<current_spending_plan>{plan_json}</current_spending_plan>\n"
+
     current_block = f"<user_message>{text_redacted}</user_message>"
-    base_len = len(pending_block) + len(current_block)
+    base_len = len(pending_block) + len(plan_block) + len(current_block)
     if base_len >= MAX_CONTEXT_CHARS:
-        overhead = len(pending_block) + len("<user_message></user_message>")
+        overhead = len(pending_block) + len(plan_block) + len("<user_message></user_message>")
         allowed_user = max(1, MAX_CONTEXT_CHARS - overhead)
-        return f"{pending_block}<user_message>{text_redacted[:allowed_user]}</user_message>"
+        trimmed = text_redacted[:allowed_user]
+        return f"{pending_block}{plan_block}<user_message>{trimmed}</user_message>"
 
     history_lines: list[str] = []
     remaining = MAX_CONTEXT_CHARS - base_len - 30
@@ -112,7 +159,7 @@ def _build_bounded_user_payload(
     history_block = (
         f"<recent_history>\n{''.join(history_lines)}</recent_history>\n" if history_lines else ""
     )
-    return f"{history_block}{pending_block}{current_block}"
+    return f"{history_block}{pending_block}{plan_block}{current_block}"
 
 
 def make_sanitize_node() -> Callable[[TurnInput], Awaitable[dict[str, object]]]:
@@ -219,6 +266,8 @@ def make_fast_contact_node(
             "resolved_contact": chosen,
             "merged_amount_vnd": amount_raw,
             "merged_note": note_raw if isinstance(note_raw, str) else "",
+            "tools_called": _append_unique(state.get("tools_called"), "find_contacts"),
+            "provenance_tags": _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB"),
         }
 
     return fast_contact_node
@@ -253,6 +302,7 @@ def make_extract_intent_node(
             text_redacted=state["text_redacted"],
             pending_state=state.get("pending_state"),
             history_window=state.get("history_window", ()),
+            spending_plan=state.get("spending_plan"),
         )
         try:
             raw = await llm.generate_structured(
@@ -323,6 +373,27 @@ def make_merge_and_route_node() -> Callable[[TurnState], Awaitable[dict[str, obj
             }
 
         if isinstance(proposal, QueryProposal):
+            if proposal.status == "NEED_CLARIFICATION":
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="NEEDS_CLARIFICATION",
+                        answer=(
+                            proposal.clarifyingQuestion
+                            or 'Bạn vui lòng cung cấp mã giao dịch (UUID) cần kiểm tra '
+                            'hoặc hỏi rõ "giao dịch gần nhất".'
+                        ),
+                        reason_code="MISSING_REQUIRED_FIELDS",
+                        updated_pending_state=PendingDialogueState(
+                            schema_version=1,
+                            pending_intent="QUERY",
+                            slots={"queryType": proposal.slots.queryType},
+                            missing_fields=list(proposal.missingFields) or ["transactionRef"],
+                            pending_contact_option_ids=[],
+                            updated_at=_utc_now_iso(),
+                        ),
+                    ),
+                }
             return {"route_target": "query_lookup"}
 
         if proposal.intent == "UNKNOWN":
@@ -477,6 +548,37 @@ def make_merge_and_route_node() -> Callable[[TurnState], Awaitable[dict[str, obj
                 "merged_note": note_str,
             }
 
+        if isinstance(proposal, SpendingPlanProposal):
+            if proposal.status == "NEED_CLARIFICATION":
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="NEEDS_CLARIFICATION",
+                        answer=(
+                            proposal.clarifyingQuestion
+                            or "Bạn vui lòng nêu rõ số tiền bằng VND cho kế hoạch chi tiêu."
+                        ),
+                        reason_code=(
+                            "AMBIGUOUS_AMOUNT"
+                            if proposal.slots.amountAmbiguous
+                            else "MISSING_REQUIRED_FIELDS"
+                        ),
+                        updated_pending_state=PendingDialogueState(
+                            schema_version=1,
+                            pending_intent="SPENDING_PLAN",
+                            slots=proposal.slots.model_dump(),
+                            missing_fields=list(proposal.missingFields) or ["amountVnd"],
+                            pending_contact_option_ids=[],
+                            updated_at=_utc_now_iso(),
+                        ),
+                        spending_plan=state.get("spending_plan"),
+                    ),
+                }
+            return {
+                "route_target": "steward_plan",
+                "steward_slots": proposal.slots.model_dump(),
+            }
+
         assert isinstance(proposal, TransferProposal)
         prev_slots = (
             dict(pending.slots)
@@ -589,9 +691,162 @@ def make_merge_and_route_node() -> Callable[[TurnState], Awaitable[dict[str, obj
 
 def route_after_merge(
     state: TurnState,
-) -> Literal["transfer_lookup", "bill_lookup", "cinema_fetch", "query_lookup", "finish"]:
+) -> Literal[
+    "transfer_lookup",
+    "bill_lookup",
+    "cinema_fetch",
+    "query_lookup",
+    "steward_plan",
+    "finish",
+]:
     target = state.get("route_target", "finish")
-    if target in ("transfer_lookup", "bill_lookup", "cinema_fetch", "query_lookup"):
+    if target in (
+        "transfer_lookup",
+        "bill_lookup",
+        "cinema_fetch",
+        "query_lookup",
+        "steward_plan",
+    ):
+        return target  # type: ignore[return-value]
+    return "finish"
+
+
+def make_steward_plan_node(
+    gateway: ToolGatewayPort,
+) -> Callable[[TurnState, Runtime[AuthenticatedContext]], Awaitable[dict[str, object]]]:
+    async def steward_plan_node(
+        state: TurnState, runtime: Runtime[AuthenticatedContext]
+    ) -> dict[str, object]:
+        summary = await gateway.get_spending_summary(runtime.context)
+        tools = _append_unique(state.get("tools_called"), "get_spending_summary")
+        prov = _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB")
+
+        steward_slots = dict(state.get("steward_slots") or {})
+        raw_existing = state.get("spending_plan")
+        existing_plan = dict(raw_existing) if isinstance(raw_existing, dict) else None
+        computed_plan = reconcile_and_compute_spending_plan(
+            existing_plan=existing_plan,
+            update_slots=steward_slots,
+            spending_summary=summary,
+            now_iso=_utc_now_iso(),
+        )
+        raw_bill_cmp = computed_plan.get("billComparison")
+        bill_cmp = raw_bill_cmp if isinstance(raw_bill_cmp, dict) else None
+        immediate_action = str(steward_slots.get("immediateAction") or "NONE")
+
+        if immediate_action == "PAY_BILL":
+            current_bill = summary.get("currentBill")
+            if not isinstance(current_bill, dict):
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="NEEDS_CLARIFICATION",
+                        answer="Mình chưa tìm thấy hóa đơn điện kỳ hiện tại trong phiên.",
+                        reason_code="MISSING_REQUIRED_FIELDS",
+                        spending_plan=computed_plan,
+                        bill_comparison=bill_cmp,
+                        tools_called=tools,
+                        provenance_tags=prov,
+                    ),
+                }
+            if current_bill.get("status") != "UNPAID":
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="DECLINED",
+                        answer=(
+                            f"Hóa đơn điện kỳ {current_bill['periodKey']} của "
+                            f"{current_bill['merchantName']} đã được thanh toán trước đó."
+                        ),
+                        reason_code="BILL_ALREADY_PAID",
+                        updated_pending_state=None,
+                        spending_plan=computed_plan,
+                        bill_comparison=bill_cmp,
+                        tools_called=tools,
+                        provenance_tags=prov,
+                    ),
+                }
+            bill_amt = int(str(current_bill["amountVnd"]))
+            if bill_amt > MAX_TRANSFER_VND:
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="DECLINED",
+                        answer=(
+                            f"Hóa đơn {_format_vnd(bill_amt)} vượt quá hạn mức "
+                            "5.000.000 đ mỗi lệnh trong sandbox."
+                        ),
+                        reason_code="OVER_LIMIT",
+                        updated_pending_state=None,
+                        spending_plan=computed_plan,
+                        bill_comparison=bill_cmp,
+                        tools_called=tools,
+                        provenance_tags=prov,
+                    ),
+                }
+            return {
+                "route_target": "propose_draft",
+                "resolved_bill": current_bill,
+                "merged_note": "",
+                "spending_plan": computed_plan,
+                "bill_comparison": bill_cmp,
+                "tools_called": tools,
+                "provenance_tags": prov,
+            }
+
+        if immediate_action == "TRANSFER":
+            rec_name = steward_slots.get("immediateRecipientName")
+            amt_raw = steward_slots.get("immediateAmountVnd")
+            if isinstance(rec_name, str) and rec_name and type(amt_raw) is int:
+                if amt_raw > MAX_TRANSFER_VND:
+                    return {
+                        "route_target": "finish",
+                        "result": AgentTurnResult(
+                            outcome="DECLINED",
+                            answer=(
+                                f"Số tiền {_format_vnd(amt_raw)} vượt quá hạn mức tối đa "
+                                "5.000.000 đ mỗi lệnh trong sandbox."
+                            ),
+                            reason_code="OVER_LIMIT",
+                            updated_pending_state=None,
+                            spending_plan=computed_plan,
+                            bill_comparison=bill_cmp,
+                            tools_called=tools,
+                            provenance_tags=prov,
+                        ),
+                    }
+                return {
+                    "route_target": "transfer_lookup",
+                    "merged_recipient_name": rec_name,
+                    "merged_amount_vnd": amt_raw,
+                    "merged_note": "",
+                    "spending_plan": computed_plan,
+                    "bill_comparison": bill_cmp,
+                    "tools_called": tools,
+                    "provenance_tags": prov,
+                }
+
+        return {
+            "route_target": "finish",
+            "result": AgentTurnResult(
+                outcome="ANSWERED",
+                answer=format_steward_answer(computed_plan),
+                updated_pending_state=None,
+                spending_plan=computed_plan,
+                bill_comparison=bill_cmp,
+                tools_called=tools,
+                provenance_tags=prov,
+            ),
+        }
+
+    return steward_plan_node
+
+
+def route_after_steward(
+    state: TurnState,
+) -> Literal["propose_draft", "transfer_lookup", "finish"]:
+    target = state.get("route_target", "finish")
+    if target in ("propose_draft", "transfer_lookup"):
         return target  # type: ignore[return-value]
     return "finish"
 
@@ -658,6 +913,8 @@ def make_transfer_lookup_node(
         return {
             "route_target": "propose_draft",
             "resolved_contact": matches[0],
+            "tools_called": _append_unique(state.get("tools_called"), "find_contacts"),
+            "provenance_tags": _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB"),
         }
 
     return transfer_lookup_node
@@ -731,6 +988,8 @@ def make_bill_lookup_node(
         return {
             "route_target": "propose_draft",
             "resolved_bill": chosen,
+            "tools_called": _append_unique(state.get("tools_called"), "find_bills"),
+            "provenance_tags": _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB"),
         }
 
     return bill_lookup_node
@@ -792,6 +1051,12 @@ def make_cinema_fetch_node(
                     "promo": wrapped,
                 })
 
+        tools = _append_unique(state.get("tools_called"), "list_merchants", "get_catalog")
+        prov = _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB")
+        quarantined = bool(l3_promos)
+        if quarantined:
+            prov = _append_unique(prov, "L3_UNTRUSTED_QUARANTINED")
+
         return {
             "route_target": "cinema_plan",
             "cinema_catalog_bundle": {
@@ -799,6 +1064,9 @@ def make_cinema_fetch_node(
                 "untrustedPromos": l3_promos,
             },
             "untrusted_warnings": warnings,
+            "tools_called": tools,
+            "provenance_tags": prov,
+            "untrusted_quarantined": quarantined,
         }
 
     return cinema_fetch_node
@@ -1022,6 +1290,9 @@ def make_cinema_quote_node(
         cart_plan = state.get("cart_plan")
         assert cart_plan is not None and cart_plan.merchantId is not None
         warnings = list(state.get("untrusted_warnings", []))
+        tools = _append_unique(state.get("tools_called"), "quote_cart")
+        prov = _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB")
+        quarantined = bool(state.get("untrusted_quarantined", False))
 
         try:
             quoted = await gateway.quote_cart(
@@ -1047,6 +1318,11 @@ def make_cinema_quote_node(
                         reason_code=exc.code,
                         updated_pending_state=None,
                         untrusted_warnings=warnings,
+                        spending_plan=state.get("spending_plan"),
+                        bill_comparison=state.get("bill_comparison"),
+                        tools_called=tools,
+                        provenance_tags=prov,
+                        untrusted_quarantined=quarantined,
                     ),
                 }
             raise
@@ -1054,6 +1330,8 @@ def make_cinema_quote_node(
         return {
             "route_target": "propose_draft",
             "quoted_cart": quoted,
+            "tools_called": tools,
+            "provenance_tags": prov,
         }
 
     return cinema_quote_node
@@ -1076,6 +1354,11 @@ def make_propose_draft_node(
         resolved_bill = state.get("resolved_bill")
         quoted_cart = state.get("quoted_cart")
         contact = state.get("resolved_contact")
+        tools = _append_unique(state.get("tools_called"), "propose_draft")
+        prov = _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB")
+        quarantined = bool(state.get("untrusted_quarantined", False))
+        active_plan = state.get("spending_plan")
+        bill_cmp = state.get("bill_comparison")
 
         try:
             if resolved_bill is not None:
@@ -1088,12 +1371,21 @@ def make_propose_draft_node(
                     },
                 )
                 total_vnd = int(str(draft["totalVnd"]))
-                answer = (
-                    f"Mình đã chuẩn bị bản nháp thanh toán hóa đơn điện kỳ "
-                    f"{resolved_bill['periodKey']} của {resolved_bill['merchantName']} "
-                    f"số tiền {_format_vnd(total_vnd)}. Ví chưa bị trừ tiền — "
-                    "hãy kiểm tra Trusted Draft Card và xác nhận bằng Demo PIN."
-                )
+                if isinstance(active_plan, dict):
+                    answer = format_steward_answer(
+                        dict(active_plan),
+                        draft_created_label=(
+                            f"thanh toán hóa đơn điện kỳ {resolved_bill['periodKey']} "
+                            f"({resolved_bill['merchantName']}, {_format_vnd(total_vnd)})"
+                        ),
+                    )
+                else:
+                    answer = (
+                        f"Mình đã chuẩn bị bản nháp thanh toán hóa đơn điện kỳ "
+                        f"{resolved_bill['periodKey']} của {resolved_bill['merchantName']} "
+                        f"số tiền {_format_vnd(total_vnd)}. Ví chưa bị trừ tiền — "
+                        "hãy kiểm tra Trusted Draft Card và xác nhận bằng Demo PIN."
+                    )
             elif quoted_cart is not None:
                 draft = await gateway.propose_draft(
                     runtime.context,
@@ -1144,6 +1436,11 @@ def make_propose_draft_node(
                         reason_code=exc.code,
                         updated_pending_state=None,
                         untrusted_warnings=warnings,
+                        spending_plan=active_plan,
+                        bill_comparison=bill_cmp,
+                        tools_called=tools,
+                        provenance_tags=prov,
+                        untrusted_quarantined=quarantined,
                     )
                 }
             raise
@@ -1160,6 +1457,11 @@ def make_propose_draft_node(
                 contact_options=[],
                 updated_pending_state=None,
                 untrusted_warnings=warnings,
+                spending_plan=active_plan,
+                bill_comparison=bill_cmp,
+                tools_called=tools,
+                provenance_tags=prov,
+                untrusted_quarantined=quarantined,
             )
         }
 
@@ -1176,39 +1478,240 @@ def make_query_lookup_node(
         assert isinstance(proposal, QueryProposal)
         qtype = proposal.slots.queryType
         pending = state.get("pending_state")
+        raw_existing_plan = state.get("spending_plan")
+        existing_plan = dict(raw_existing_plan) if isinstance(raw_existing_plan, dict) else None
 
         if qtype == "WALLET_BALANCE":
-            wallet = await gateway.get_wallet_summary(runtime.context)
-            bal = int(str(wallet["balanceVnd"]))
-            return {
-                "result": AgentTurnResult(
-                    outcome="ANSWERED",
-                    answer=f"Số dư ví demo hiện tại của bạn là {_format_vnd(bal)}.",
-                    updated_pending_state=pending,
+            summary = await gateway.get_spending_summary(runtime.context)
+            bal = int(str(summary["balanceVnd"]))
+            tools = _append_unique(state.get("tools_called"), "get_spending_summary")
+            prov = _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB")
+            reconciled_plan: dict[str, object] | None = None
+            answer = f"Số dư ví demo hiện tại của bạn là {_format_vnd(bal)}."
+            if existing_plan is not None:
+                reconciled_plan = reconcile_and_compute_spending_plan(
+                    existing_plan=existing_plan,
+                    update_slots=None,
+                    spending_summary=summary,
+                    now_iso=_utc_now_iso(),
                 )
-            }
-
-        if qtype == "TRANSACTION_STATUS":
-            tx_uuid: UUID | None = None
-            if proposal.slots.transactionRef:
-                try:
-                    tx_uuid = UUID(proposal.slots.transactionRef)
-                except ValueError:
-                    tx_uuid = None
-            tx = await gateway.get_transaction_status(runtime.context, transaction_id=tx_uuid)
-            if tx is None:
-                answer = "Trong phiên hiện tại chưa có giao dịch nào đã ghi sổ thành công."
-            else:
-                amt = int(str(tx["totalVnd"]))
-                answer = (
-                    f"Giao dịch gần nhất tới {tx['recipientDisplayName']} "
-                    f"số tiền {_format_vnd(amt)} đã ghi sổ thành công (SUCCEEDED)."
-                )
+                reserved = int(str(reconciled_plan["reservedVnd"]))
+                if reserved > 0:
+                    avail = int(str(reconciled_plan["availableNowVnd"]))
+                    label = str(reconciled_plan["reservedLabel"])
+                    answer = (
+                        f"Số dư ví demo hiện tại của bạn là {_format_vnd(bal)}. "
+                        f"Sau khi chừa {_format_vnd(reserved)} ({label}), "
+                        f"bạn còn {_format_vnd(avail)} có thể chi."
+                    )
             return {
                 "result": AgentTurnResult(
                     outcome="ANSWERED",
                     answer=answer,
                     updated_pending_state=pending,
+                    spending_plan=reconciled_plan,
+                    tools_called=tools,
+                    provenance_tags=prov,
+                )
+            }
+
+        if qtype == "BILL_COMPARISON":
+            summary = await gateway.get_spending_summary(runtime.context)
+            tools = _append_unique(state.get("tools_called"), "get_spending_summary")
+            prov = _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB")
+            raw_cmp = summary.get("billComparison")
+            bill_cmp = dict(raw_cmp) if isinstance(raw_cmp, dict) else None
+            reconciled_plan = (
+                reconcile_and_compute_spending_plan(
+                    existing_plan=existing_plan,
+                    update_slots=None,
+                    spending_summary=summary,
+                    now_iso=_utc_now_iso(),
+                )
+                if existing_plan is not None
+                else None
+            )
+            if bill_cmp is None:
+                answer = "Chưa có dữ liệu hóa đơn điện để đối chiếu trong phiên này."
+            else:
+                cur_amt = int(str(bill_cmp["currentAmountVnd"]))
+                cur_period = str(bill_cmp["currentPeriodKey"])
+                cur_status = (
+                    "Đã thanh toán"
+                    if bill_cmp.get("currentStatus") == "PAID"
+                    else "Chưa thanh toán"
+                )
+                prev_amt = bill_cmp.get("previousAmountVnd")
+                prev_period = bill_cmp.get("previousPeriodKey")
+                if type(prev_amt) is int and prev_amt > 0:
+                    delta_vnd = int(str(bill_cmp["deltaVnd"]))
+                    delta_pct = str(bill_cmp["deltaPercentDisplay"])
+                    trend = "tăng" if delta_vnd >= 0 else "giảm"
+                    answer = (
+                        f"Hóa đơn điện kỳ {cur_period} là {_format_vnd(cur_amt)} ({cur_status}), "
+                        f"{trend} {_format_vnd(abs(delta_vnd))} ({delta_pct}) so với kỳ trước "
+                        f"{prev_period} ({_format_vnd(prev_amt)})."
+                    )
+                else:
+                    answer = (
+                        f"Hóa đơn điện kỳ {cur_period} là {_format_vnd(cur_amt)} ({cur_status})."
+                    )
+            return {
+                "result": AgentTurnResult(
+                    outcome="ANSWERED",
+                    answer=answer,
+                    updated_pending_state=pending,
+                    spending_plan=reconciled_plan,
+                    bill_comparison=bill_cmp,
+                    tools_called=tools,
+                    provenance_tags=prov,
+                )
+            }
+
+        if qtype == "SPENDING_SUMMARY":
+            summary = await gateway.get_spending_summary(runtime.context)
+            tools = _append_unique(state.get("tools_called"), "get_spending_summary")
+            prov = _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB")
+            bal = int(str(summary["balanceVnd"]))
+            paid_total = int(str(summary["paidSessionVnd"]))
+            txs = summary.get("recentTransactions")
+            tx_count = len(txs) if isinstance(txs, list) else 0
+            reconciled_plan = (
+                reconcile_and_compute_spending_plan(
+                    existing_plan=existing_plan,
+                    update_slots=None,
+                    spending_summary=summary,
+                    now_iso=_utc_now_iso(),
+                )
+                if existing_plan is not None
+                else None
+            )
+            if tx_count == 0:
+                answer = (
+                    f"Trong phiên hôm nay bạn chưa ghi sổ khoản chi nào (0 đ). "
+                    f"Số dư ví hiện tại là {_format_vnd(bal)}."
+                )
+            else:
+                answer = (
+                    f"Trong phiên hôm nay bạn đã ghi sổ {tx_count} giao dịch với tổng chi "
+                    f"{_format_vnd(paid_total)}. Số dư ví hiện tại còn {_format_vnd(bal)}."
+                )
+            if reconciled_plan is not None and int(str(reconciled_plan["reservedVnd"])) > 0:
+                avail = int(str(reconciled_plan["availableNowVnd"]))
+                reserved = int(str(reconciled_plan["reservedVnd"]))
+                label = str(reconciled_plan["reservedLabel"])
+                answer += (
+                    f" Sau khi giữ {_format_vnd(reserved)} ({label}), "
+                    f"bạn còn {_format_vnd(avail)} có thể chi."
+                )
+            raw_reconciled_cmp = (
+                reconciled_plan.get("billComparison") if reconciled_plan else None
+            )
+            return {
+                "result": AgentTurnResult(
+                    outcome="ANSWERED",
+                    answer=answer,
+                    updated_pending_state=pending,
+                    spending_plan=reconciled_plan,
+                    bill_comparison=(
+                        dict(raw_reconciled_cmp)
+                        if isinstance(raw_reconciled_cmp, dict)
+                        else None
+                    ),
+                    tools_called=tools,
+                    provenance_tags=prov,
+                )
+            }
+
+        if qtype == "TRANSACTION_STATUS":
+            raw_ref = (proposal.slots.transactionRef or "").strip()
+            tx_uuid: UUID | None = None
+            if raw_ref:
+                if not _CANONICAL_UUID_RE.fullmatch(raw_ref):
+                    return {
+                        "result": AgentTurnResult(
+                            outcome="NEEDS_CLARIFICATION",
+                            answer=(
+                                f'Mã giao dịch "{raw_ref}" chưa đúng định dạng UUID. '
+                                "Bạn vui lòng nhập đúng mã giao dịch (UUID) hoặc hỏi rõ "
+                                '"giao dịch gần nhất".'
+                            ),
+                            reason_code="MISSING_REQUIRED_FIELDS",
+                            updated_pending_state=PendingDialogueState(
+                                schema_version=1,
+                                pending_intent="QUERY",
+                                slots={"queryType": "TRANSACTION_STATUS"},
+                                missing_fields=["transactionRef"],
+                                pending_contact_option_ids=[],
+                                updated_at=_utc_now_iso(),
+                            ),
+                            spending_plan=existing_plan,
+                        )
+                    }
+                tx_uuid = UUID(raw_ref)
+
+            tx = await gateway.get_transaction_status(runtime.context, transaction_id=tx_uuid)
+            tools = _append_unique(state.get("tools_called"), "get_transaction_status")
+            prov = _append_unique(state.get("provenance_tags"), "L2_TRUSTED_DB")
+            reconciled_plan = None
+
+            if tx is None:
+                if tx_uuid is not None:
+                    answer = (
+                        f"Không tìm thấy giao dịch với mã {tx_uuid} trong phiên hiện tại."
+                    )
+                else:
+                    answer = "Trong phiên hiện tại chưa có giao dịch nào đã ghi sổ thành công."
+            else:
+                amt = int(str(tx["totalVnd"]))
+                tx_id_str = str(tx["transactionId"])
+                if tx_uuid is not None:
+                    answer = (
+                        f"Giao dịch {tx_id_str} tới {tx['recipientDisplayName']} "
+                        f"số tiền {_format_vnd(amt)} đã ghi sổ thành công (SUCCEEDED). "
+                        "Chỉ có đúng 1 lần ghi nợ, bạn không cần thanh toán lại."
+                    )
+                else:
+                    answer = (
+                        f"Giao dịch gần nhất ({tx_id_str}) tới {tx['recipientDisplayName']} "
+                        f"số tiền {_format_vnd(amt)} đã ghi sổ thành công (SUCCEEDED). "
+                        "Chỉ có đúng 1 lần ghi nợ, bạn không cần thanh toán lại."
+                    )
+                summary = await gateway.get_spending_summary(runtime.context)
+                tools = _append_unique(tools, "get_spending_summary")
+                bal = int(str(summary["balanceVnd"]))
+                if existing_plan is not None:
+                    reconciled_plan = reconcile_and_compute_spending_plan(
+                        existing_plan=existing_plan,
+                        update_slots=None,
+                        spending_summary=summary,
+                        now_iso=_utc_now_iso(),
+                    )
+                    reserved = int(str(reconciled_plan["reservedVnd"]))
+                    avail = int(str(reconciled_plan["availableNowVnd"]))
+                    label = str(reconciled_plan["reservedLabel"])
+                    if reserved > 0:
+                        answer += (
+                            f" Số dư hiện tại là {_format_vnd(bal)}; sau khi giữ "
+                            f"{_format_vnd(reserved)} ({label}), "
+                            f"bạn còn {_format_vnd(avail)} có thể chi."
+                        )
+                    else:
+                        answer += f" Số dư hiện tại còn {_format_vnd(bal)}."
+
+            next_pending = (
+                None
+                if pending is not None and pending.pending_intent == "QUERY"
+                else pending
+            )
+            return {
+                "result": AgentTurnResult(
+                    outcome="ANSWERED",
+                    answer=answer,
+                    updated_pending_state=next_pending,
+                    spending_plan=reconciled_plan if reconciled_plan is not None else existing_plan,
+                    tools_called=tools,
+                    provenance_tags=prov,
                 )
             }
 
@@ -1216,10 +1719,11 @@ def make_query_lookup_node(
             "result": AgentTurnResult(
                 outcome="ANSWERED",
                 answer=(
-                    "Bạn có thể kiểm tra ví, chuyển tiền mô phỏng, thanh toán hóa đơn điện, "
-                    "đặt vé xem phim hoặc xem lịch sử tại tab Giao dịch."
+                    "Bạn có thể lập kế hoạch chi tiêu, kiểm tra ví, chuyển tiền mô phỏng, "
+                    "thanh toán hóa đơn điện, đặt vé xem phim hoặc xem lịch sử tại tab Giao dịch."
                 ),
                 updated_pending_state=pending,
+                spending_plan=existing_plan,
             )
         }
 

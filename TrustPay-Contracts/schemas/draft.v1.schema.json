@@ -131,7 +131,51 @@
         "note": { "type": "string", "maxLength": 140 },
         "operationDetails": { "$ref": "#/$defs/OperationDetails" },
         "createdAt": { "$ref": "#/$defs/UtcDateTime" },
-        "expiresAt": { "$ref": "#/$defs/UtcDateTime" }
+        "expiresAt": { "$ref": "#/$defs/UtcDateTime" },
+        "planImpact": {
+          "oneOf": [
+            { "$ref": "#/$defs/PlanImpactDto" },
+            { "type": "null" }
+          ]
+        },
+        "riskSignals": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/RiskSignalDto" }
+        }
+      }
+    },
+    "PlanImpactDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reservedLabel",
+        "reservedVnd",
+        "balanceVnd",
+        "availableAfterReserveVnd",
+        "reserveBreachVnd",
+        "exceedsAvailableAfterReserve"
+      ],
+      "properties": {
+        "reservedLabel": { "type": "string" },
+        "reservedVnd": { "type": "integer", "minimum": 0 },
+        "balanceVnd": { "type": "integer", "minimum": 0 },
+        "availableAfterReserveVnd": { "type": "integer", "minimum": 0 },
+        "reserveBreachVnd": { "type": "integer", "minimum": 0 },
+        "exceedsAvailableAfterReserve": { "type": "boolean" }
+      }
+    },
+    "RiskSignalDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "severity", "title", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["URGENCY_MANIPULATION_SIGNAL", "DUPLICATE_CONTACT_NAME", "HIGH_AMOUNT_NEAR_LIMIT"]
+        },
+        "severity": { "type": "string", "enum": ["MEDIUM", "HIGH"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" }
       }
     }
   }

@@ -5,7 +5,7 @@ import re
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import AliasChoices, Field, model_validator
 from pydantic.fields import FieldInfo
@@ -103,6 +103,7 @@ class Settings(BaseSettings):
     enable_internal_readyz: bool = Field(default=False)
     expected_alembic_revision: str = Field(default="0003_m4_cart_items_grants")
     public_confirm_enabled: bool = Field(default=True)
+    seed_profile: Literal["STEWARD_3M2", "STANDARD_10M"] = Field(default="STEWARD_3M2")
     provider_mode: str = Field(default="mock")
     gemini_api_key: str = Field(
         default="",

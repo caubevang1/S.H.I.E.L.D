@@ -160,3 +160,109 @@ async def test_gemini_stt_and_azure_tts_adapters_mock_transport() -> None:
             timeout_seconds=5.0,
         )
         assert mp3 == fake_mp3
+
+
+async def test_live_adapters_single_semaphore_concurrency_timeout_and_permit_release() -> None:
+    """R1-03: Shared adapter semaphore enforces concurrency, timeout, and permit release."""
+    for limit in (1, 2):
+        sem = asyncio.Semaphore(limit)
+        active = 0
+        max_active = 0
+
+        async def _async_handler(request: httpx.Request) -> httpx.Response:
+            nonlocal active, max_active
+            active += 1
+            max_active = max(max_active, active)
+            try:
+                await asyncio.sleep(0.08)
+                if "speech.microsoft.com" in str(request.url):
+                    return httpx.Response(
+                        200,
+                        headers={"Content-Type": "audio/mpeg"},
+                        content=b"ID3" + b"\x00" * 32,
+                    )
+                if b"inlineData" in request.content:
+                    payload: dict[str, object] = {"transcript": "Chuyển cho mẹ 500 nghìn"}
+                else:
+                    payload = {
+                        "intent": "QUERY",
+                        "status": "ANSWER_ONLY",
+                        "slots": {"queryType": "WALLET_BALANCE"},
+                        "missingFields": [],
+                        "clarifyingQuestion": None,
+                    }
+                return httpx.Response(
+                    200,
+                    json={
+                        "candidates": [
+                            {
+                                "finishReason": "STOP",
+                                "content": {"parts": [{"text": json.dumps(payload)}]},
+                            }
+                        ]
+                    },
+                )
+            finally:
+                active -= 1
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_async_handler)) as client:
+            llm = GeminiAsyncAdapter(
+                model_id="gemini-3.5-flash-lite",
+                api_key="test-key",
+                client=client,
+                semaphore=sem,
+            )
+            stt = GeminiSTTAdapter(
+                model_id="gemini-4-hydrogen",
+                api_key="test-key",
+                client=client,
+                semaphore=sem,
+            )
+            tts = AzureTTSAdapter(
+                api_key="test-az",
+                region="japaneast",
+                client=client,
+                semaphore=sem,
+            )
+            results = await asyncio.gather(
+                llm.generate_structured(
+                    system_prompt="s",
+                    user_payload="u",
+                    json_schema={},
+                    max_output_tokens=128,
+                    timeout_seconds=2.0,
+                ),
+                stt.transcribe_webm_opus(clip_bytes=b"w", timeout_seconds=2.0),
+                tts.synthesize_mp3(ssml_payload="<speak/>", timeout_seconds=2.0),
+            )
+            assert len(results) == 3
+            assert max_active <= limit
+            assert sem._value == limit
+
+            # Verify queued wait timeout releases/preserves permits and returns contract error
+            if limit == 1:
+                slow_task = asyncio.create_task(
+                    stt.transcribe_webm_opus(clip_bytes=b"slow", timeout_seconds=1.0)
+                )
+                await asyncio.sleep(0.01)
+                with pytest.raises(TrustPayError) as exc_info:
+                    await tts.synthesize_mp3(ssml_payload="<speak/>", timeout_seconds=0.02)
+                assert exc_info.value.code == "PROVIDER_TIMEOUT"
+                await slow_task
+                assert sem._value == 1
+
+                # Verify task cancellation while holding permit releases it cleanly
+                cancel_task = asyncio.create_task(
+                    llm.generate_structured(
+                        system_prompt="s",
+                        user_payload="u",
+                        json_schema={},
+                        max_output_tokens=128,
+                        timeout_seconds=2.0,
+                    )
+                )
+                await asyncio.sleep(0.01)
+                cancel_task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await cancel_task
+                assert sem._value == 1

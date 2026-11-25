@@ -1,0 +1,146 @@
+<div class="viz-dotted-background" id="trustpay-voice-preview" lang="vi">
+  <section class="tp-screen" aria-label="Mẫu hội thoại TrustPay">
+    <header class="tp-header">
+      <div class="tp-brand">
+        <div class="tp-mark" aria-hidden="true"><i data-lucide="message-circle"></i></div>
+        <div><h2>TrustPay</h2><p>Hội thoại mẫu · Tiền mô phỏng</p></div>
+      </div>
+    </header>
+
+    <div class="tp-conversation" aria-live="polite" aria-relevant="additions text">
+      <p class="tp-user">Mình có 220 nghìn. Hai vé xem phim, nếu đủ thì thêm bắp nước.</p>
+      <div class="tp-turn" data-panel="plan">
+        <p class="tp-reply">Hai vé hết 180.000đ. Thêm bắp nước sẽ vượt 35.000đ. Mình chọn hai vé thôi nhé?</p>
+        <dl class="tp-choices" aria-label="Hai phương án trong cuộc trò chuyện">
+          <div><dt>Hai vé 2D</dt><dd>180.000đ <small>Trong ngân sách</small></dd></div>
+          <div><dt>Hai vé và bắp nước</dt><dd>255.000đ <small>Vượt 35.000đ</small></dd></div>
+        </dl>
+      </div>
+      <div class="tp-turn" data-panel="draft" hidden>
+        <p class="tp-user">Khoan, một vé thôi. Thêm bắp nước nhé.</p>
+        <p class="tp-reply">Một vé và bắp nước vừa ngân sách. Bạn còn 55.000đ.</p>
+        <section class="tp-card" aria-label="Bản nháp thanh toán">
+          <div class="tp-row"><span class="tp-label">Bản nháp</span><span class="tp-state">Chưa thanh toán</span></div>
+          <p class="tp-merchant">Rạp Chiếu Phim Demo <i data-lucide="badge-check" aria-hidden="true"></i></p>
+          <dl class="tp-order"><div><dt>1 vé 2D</dt><dd>90.000đ</dd></div><div><dt>1 combo bắp nước</dt><dd>75.000đ</dd></div></dl>
+          <div class="tp-row tp-total"><span>Tổng thanh toán</span><strong>165.000đ</strong></div>
+        </section>
+      </div>
+      <div class="tp-turn" data-panel="approval" hidden>
+        <section class="tp-card" aria-label="Xác nhận độc lập bằng Demo PIN">
+          <div class="tp-row"><span class="tp-label">Xác nhận thanh toán</span><i data-lucide="lock-keyhole" aria-hidden="true"></i></div>
+          <p class="tp-merchant">Rạp Chiếu Phim Demo</p>
+          <p class="tp-amount">165.000đ</p>
+          <p class="tp-meta">1 vé 2D · 1 combo bắp nước</p>
+          <div class="tp-pin"><span>Demo PIN</span><span aria-label="Mã PIN mô phỏng đã điền">● ● ● ● ● ●</span></div>
+        </section>
+      </div>
+      <div class="tp-turn" data-panel="receipt" hidden>
+        <section class="tp-card tp-receipt" aria-label="Biên nhận minh họa">
+          <div class="tp-row"><span class="tp-label">Biên nhận minh họa</span><span class="tp-state">Đã thanh toán</span></div>
+          <p class="tp-merchant">Rạp Chiếu Phim Demo</p>
+          <p class="tp-amount">165.000đ</p>
+          <p class="tp-meta">1 vé 2D · 1 combo bắp nước</p>
+        </section>
+      </div>
+    </div>
+
+    <footer class="tp-footer">
+      <button type="button" class="tp-button cursor-interaction" data-advance>
+        <i data-lucide="mic" aria-hidden="true"></i><span data-action>Nói “Một vé thôi, thêm bắp nước”</span>
+      </button>
+    </footer>
+  </section>
+
+  <style>
+    #trustpay-voice-preview { color-scheme: light dark; padding: 18px 10px; }
+    #trustpay-voice-preview [hidden] { display: none !important; }
+    #trustpay-voice-preview .tp-screen {
+      --tp-paper: light-dark(#f6f8f5, #111e1a);
+      --tp-card: light-dark(#fff, #192922);
+      --tp-ink: light-dark(#122620, #eaf6ee);
+      --tp-secondary: light-dark(#4d665b, #bdd0c5);
+      --tp-line: light-dark(#cbd9d1, #385247);
+      --tp-action: light-dark(#103d35, #b8e9cb);
+      --tp-on-action: light-dark(#fff, #12372a);
+      --tp-chat: light-dark(#e2efe8, #254437);
+      width: min(100%, 440px); box-sizing: border-box; margin: auto;
+      overflow: hidden; border: 1px solid var(--tp-line); border-radius: 24px;
+      background: var(--tp-paper); color: var(--tp-ink);
+      font: 400 15px/1.5 system-ui, sans-serif;
+    }
+    #trustpay-voice-preview .tp-screen :is(h2, p, dl, dd) { margin: 0; }
+    #trustpay-voice-preview .tp-header { padding: 17px 18px; background: var(--tp-card); border-bottom: 1px solid var(--tp-line); }
+    #trustpay-voice-preview .tp-brand { display: flex; align-items: center; gap: 10px; }
+    #trustpay-voice-preview .tp-brand h2 { font-size: 18px; line-height: 1.25; font-weight: 650; }
+    #trustpay-voice-preview :is(.tp-brand p, .tp-meta, small) { font-size: 12px; color: var(--tp-secondary); }
+    #trustpay-voice-preview .tp-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--tp-action); color: var(--tp-on-action); }
+    #trustpay-voice-preview .tp-conversation, #trustpay-voice-preview .tp-turn { display: grid; gap: 12px; }
+    #trustpay-voice-preview .tp-conversation { min-height: 285px; align-content: start; padding: 18px; }
+    #trustpay-voice-preview :is(.tp-user, .tp-reply) { box-sizing: border-box; width: fit-content; max-width: 94%; border-radius: 16px; padding: 10px 13px; }
+    #trustpay-voice-preview .tp-user { justify-self: end; background: var(--tp-chat); border-bottom-right-radius: 5px; }
+    #trustpay-voice-preview .tp-reply { background: var(--tp-card); border-bottom-left-radius: 5px; }
+    #trustpay-voice-preview .tp-choices, #trustpay-voice-preview .tp-card { padding: 13px 14px; border: 1px solid var(--tp-line); border-radius: 15px; background: var(--tp-card); }
+    #trustpay-voice-preview :is(.tp-choices, .tp-order) > div, #trustpay-voice-preview .tp-row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+    #trustpay-voice-preview .tp-choices > div + div { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--tp-line); }
+    #trustpay-voice-preview .tp-screen dd { text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    #trustpay-voice-preview small { display: block; }
+    #trustpay-voice-preview .tp-card { display: grid; gap: 8px; }
+    #trustpay-voice-preview :is(.tp-label, .tp-merchant, .tp-choices dd) { font-weight: 620; }
+    #trustpay-voice-preview .tp-merchant { display: flex; align-items: center; gap: 6px; }
+    #trustpay-voice-preview .tp-state { font-size: 12px; color: var(--tp-secondary); text-align: right; }
+    #trustpay-voice-preview .tp-order { color: var(--tp-secondary); font-size: 14px; }
+    #trustpay-voice-preview .tp-total { border-top: 1px solid var(--tp-line); padding-top: 8px; }
+    #trustpay-voice-preview :is(.tp-amount, .tp-total strong) { font-size: 21px; line-height: 1.2; font-weight: 680; font-variant-numeric: tabular-nums; }
+    #trustpay-voice-preview .tp-pin { display: grid; gap: 4px; padding: 9px 0 0; border-top: 1px solid var(--tp-line); font-size: 14px; }
+    #trustpay-voice-preview .tp-footer { padding: 12px 18px 16px; border-top: 1px solid var(--tp-line); }
+    #trustpay-voice-preview .tp-button { width: 100%; min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 9px; padding: 9px 12px; border: 0; border-radius: 14px; background: var(--tp-action); color: var(--tp-on-action); font: 620 14px/1.4 system-ui, sans-serif; }
+    #trustpay-voice-preview svg { width: 16px; height: 16px; flex: none; }
+    #trustpay-voice-preview [data-mode]:not([data-mode="plan"]) .tp-button > svg { display: none; }
+    @media (max-width: 370px) {
+      #trustpay-voice-preview { padding-inline: 2px; }
+      #trustpay-voice-preview :is(.tp-header, .tp-footer, .tp-conversation) { padding-inline: 12px; }
+    }
+  </style>
+
+  <script>
+    (() => {
+      const root = document.getElementById('trustpay-voice-preview');
+      const screen = root.querySelector('.tp-screen');
+      const panels = root.querySelectorAll('[data-panel]');
+      const action = root.querySelector('[data-action]');
+      const button = root.querySelector('[data-advance]');
+      const stages = [
+        { id: 'plan', action: 'Nói “Một vé thôi, thêm bắp nước”' },
+        { id: 'draft', action: 'Duyệt giao dịch' },
+        { id: 'approval', action: 'Xác nhận mô phỏng' },
+        { id: 'receipt', action: 'Xem lại hội thoại mẫu' },
+      ];
+      let step = 0;
+
+      function render() {
+        const stage = stages[step];
+        screen.dataset.mode = stage.id;
+        for (const panel of panels) panel.hidden = panel.dataset.panel !== stage.id;
+        action.textContent = stage.action;
+      }
+
+      button.addEventListener('click', () => {
+        step = (step + 1) % stages.length;
+        render();
+        if (window.openai?.setWidgetState) {
+          window.openai.setWidgetState({ modelContent: null, privateContent: { step } }).catch(() => {});
+        }
+      });
+
+      function restore(state) {
+        const restored = state?.privateContent?.step;
+        if (Number.isInteger(restored) && restored >= 0 && restored < stages.length) step = restored;
+        render();
+      }
+
+      window.addEventListener('openai:set_globals', (event) => restore(event.detail?.globals?.widgetState));
+      restore(window.openai?.widgetState);
+    })();
+  </script>
+</div>

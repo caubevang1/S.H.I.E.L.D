@@ -87,6 +87,11 @@
           "enum": ["PENDING", "SUCCEEDED", "REJECTED", "FAILED", "EXPIRED", "CANCELLED", null]
         },
         "policyVersion": { "type": ["string", "null"] },
+        "snapshotHashPrefix": { "type": ["string", "null"], "maxLength": 16 },
+        "safeMetadata": {
+          "type": "object",
+          "additionalProperties": true
+        },
         "transactionId": {
           "type": ["string", "null"],
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"

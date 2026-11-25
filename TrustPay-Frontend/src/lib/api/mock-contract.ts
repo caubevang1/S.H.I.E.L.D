@@ -22,7 +22,7 @@ const MOCK_CONTACTS: ContactOption[] = [
   { contactId: "22222222-2222-4222-8222-222222222224", displayName: "Minh", maskedAccount: "•••• 8812" },
 ];
 
-let mockBalance = 10_000_000;
+let mockBalance = 3_200_000;
 let mockDraft: DraftData | null = null;
 let mockReceipts: Record<string, ReceiptDto> = {};
 let mockHistory: TransactionSummaryItem[] = [];
@@ -34,7 +34,7 @@ export async function mockApiDispatch<T>(
   headers?: Record<string, string>
 ): Promise<T> {
   if (method === "POST" && path === "/api/v1/demo/sessions") {
-    mockBalance = 10_000_000;
+    mockBalance = 3_200_000;
     mockDraft = null;
     mockReceipts = {};
     mockHistory = [];
@@ -42,11 +42,12 @@ export async function mockApiDispatch<T>(
       sandbox: true,
       currency: "VND",
       expiresAt: new Date(Date.now() + 7200_000).toISOString(),
+      seedProfile: "STEWARD_3M2",
     } as T;
   }
 
   if (method === "POST" && path === "/api/v1/demo/reset") {
-    mockBalance = 10_000_000;
+    mockBalance = 3_200_000;
     mockDraft = null;
     mockReceipts = {};
     mockHistory = [];
@@ -54,6 +55,7 @@ export async function mockApiDispatch<T>(
       sandbox: true,
       currency: "VND",
       expiresAt: new Date(Date.now() + 7200_000).toISOString(),
+      seedProfile: "STEWARD_3M2",
     } as T;
   }
 

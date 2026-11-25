@@ -1,5 +1,5 @@
-import { ArenaReportViewer } from "@/features/arena/arena-viewer";
+import { EvaluationDashboard } from "@/features/evaluation/evaluation-dashboard";
 
 export default function EvaluationPage() {
-  return <ArenaReportViewer mode="evaluation" />;
+  return <EvaluationDashboard />;
 }

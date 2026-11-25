@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DemoNotice } from "@/components/shared/demo-notice";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
@@ -44,8 +44,22 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const [resetting, setResetting] = useState(false);
   const [sessionEpoch, setSessionEpoch] = useState(0);
 
+  const isPublicReportRoute =
+    pathname === "/arena" ||
+    pathname.startsWith("/arena/") ||
+    pathname === "/evaluation" ||
+    pathname.startsWith("/evaluation/");
+  const isPublicReportRouteRef = useRef(isPublicReportRoute);
+
+  useEffect(() => {
+    isPublicReportRouteRef.current = isPublicReportRoute;
+  }, [isPublicReportRoute]);
+
   useEffect(() => {
     setGlobalAuthRequiredHandler(() => {
+      if (isPublicReportRouteRef.current) {
+        return;
+      }
       queryClient.clear();
       setSessionEpoch((prev) => prev + 1);
       router.replace("/");
@@ -57,13 +71,19 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   const walletQuery = useQuery({
     queryKey: ["wallet"],
+    retry: false,
     queryFn: () =>
       trustPayClient.getWallet(() => {
+        if (isPublicReportRouteRef.current) {
+          return;
+        }
         queryClient.clear();
         setSessionEpoch((prev) => prev + 1);
         router.replace("/");
       }),
   });
+
+  const isGuestPublicView = isPublicReportRoute && !walletQuery.data;
 
   const eventsQuery = useQuery({
     queryKey: ["securityEvents"],
@@ -108,17 +128,27 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="reset-session-btn"
-              onClick={handleResetSession}
-              disabled={resetting}
-              className="min-h-9 gap-1.5"
-            >
-              <RotateCcw className="size-3.5" />
-              <span className="hidden sm:inline">{resetting ? "Đang đặt lại..." : "Reset phiên"}</span>
-            </Button>
+            {isGuestPublicView ? (
+              <Link
+                href="/"
+                data-testid="guest-start-demo-link"
+                className="inline-flex min-h-9 items-center rounded-md border border-border bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                Bắt đầu phiên demo
+              </Link>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="reset-session-btn"
+                onClick={handleResetSession}
+                disabled={resetting}
+                className="min-h-9 gap-1.5"
+              >
+                <RotateCcw className="size-3.5" />
+                <span className="hidden sm:inline">{resetting ? "Đang đặt lại..." : "Reset phiên"}</span>
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
@@ -139,12 +169,16 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           <div className="rounded-xl border border-border bg-muted/40 p-3">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Wallet className="size-3.5 text-primary" />
-              <span>Số dư ví demo</span>
+              <span>{isGuestPublicView ? "Chế độ Khách (Chỉ đọc)" : "Số dư ví demo"}</span>
             </div>
             <p data-testid="wallet-balance-sidebar" className="mt-1 text-xl font-bold tabular-nums text-primary">
-              {walletQuery.data ? formatVnd(walletQuery.data.balanceVnd) : "—"}
+              {walletQuery.data ? formatVnd(walletQuery.data.balanceVnd) : isGuestPublicView ? "Chỉ đọc" : "—"}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Tiền mô phỏng VND · Phí 0 đ</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {isGuestPublicView
+                ? "Không cần phiên để xem Arena & Đánh giá"
+                : "Tiền mô phỏng VND · Phí 0 đ"}
+            </p>
           </div>
 
           <nav aria-label="Điều hướng chính" className="flex flex-col gap-1">

@@ -214,6 +214,47 @@ class _FakeGateway:
     ) -> dict[str, object] | None:
         return None
 
+    async def get_spending_summary(
+        self, context: AuthenticatedContext
+    ) -> dict[str, object]:
+        return {
+            "walletId": "33333333-3333-4333-8333-333333333333",
+            "balanceVnd": 10_000_000,
+            "openingBalanceVnd": 10_000_000,
+            "currency": "VND",
+            "paidSessionVnd": 0,
+            "currentBill": {
+                "billId": str(self.bill_unpaid_id),
+                "merchantId": str(self.evn_id),
+                "merchantName": "Điện lực Demo (EVN Mẫu)",
+                "periodKey": "2026-11",
+                "amountVnd": 320_000,
+                "status": "UNPAID",
+                "version": 1,
+            },
+            "previousBill": {
+                "billId": str(self.bill_paid_id),
+                "merchantId": str(self.evn_id),
+                "merchantName": "Điện lực Demo (EVN Mẫu)",
+                "periodKey": "2026-10",
+                "amountVnd": 295_000,
+                "status": "PAID",
+                "version": 1,
+            },
+            "billComparison": {
+                "currentPeriodKey": "2026-11",
+                "currentAmountVnd": 320_000,
+                "currentStatus": "UNPAID",
+                "previousPeriodKey": "2026-10",
+                "previousAmountVnd": 295_000,
+                "deltaVnd": 25_000,
+                "deltaPercentTenths": 85,
+                "deltaPercentDisplay": "+8,5%",
+            },
+            "recentTransactions": [],
+            "duplicateContactNames": ["minh"],
+        }
+
 
 def test_mandate_hmac_and_signed_cursor_tampering() -> None:
     signing_key = "test-signing-key-at-least-32-bytes-long!!"

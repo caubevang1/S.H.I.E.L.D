@@ -64,6 +64,7 @@ async def create_demo_session(
             "sandbox": True,
             "currency": CURRENCY_VND,
             "expiresAt": format_utc_datetime(expires_at),
+            "seedProfile": settings.seed_profile,
         },
         "meta": {"requestId": request.state.request_id},
     }
@@ -104,6 +105,7 @@ async def reset_demo_session(
             "sandbox": True,
             "currency": CURRENCY_VND,
             "expiresAt": format_utc_datetime(expires_at),
+            "seedProfile": settings.seed_profile,
         },
         "meta": {"requestId": request.state.request_id},
     }

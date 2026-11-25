@@ -80,13 +80,15 @@ pass "POST /api/v1/demo/sessions -> 201 (__Host-trustpay_sid flags verified)"
 # 5. Authenticated read checks
 WALLET_CODE="$(curl -sS --max-time 10 -b "$TMP_DIR/cookies1.txt" -o "$TMP_DIR/wallet.json" -w '%{http_code}' "$BASE_URL/api/v1/wallet")"
 [[ "$WALLET_CODE" == "200" ]] || fail "GET /api/v1/wallet returned HTTP $WALLET_CODE (expected 200)"
-python3 - "$TMP_DIR/wallet.json" <<'PY'
+INIT_BAL="$(python3 - "$TMP_DIR/wallet.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 bal = data.get("data", {}).get("balanceVnd")
-assert bal == 10_000_000, f"Unexpected initial wallet balanceVnd: {bal}"
+assert bal in (3_200_000, 10_000_000), f"Unexpected initial wallet balanceVnd: {bal}"
+print(bal)
 PY
-pass "GET /api/v1/wallet -> 200 (balanceVnd=10000000)"
+)"
+pass "GET /api/v1/wallet -> 200 (balanceVnd=$INIT_BAL)"
 
 CONTACTS_CODE="$(curl -sS --max-time 10 -b "$TMP_DIR/cookies1.txt" -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/contacts")"
 [[ "$CONTACTS_CODE" == "200" ]] || fail "GET /api/v1/contacts returned HTTP $CONTACTS_CODE (expected 200)"
@@ -163,12 +165,13 @@ assert json.load(open(sys.argv[1]))["data"]["transactionId"] == sys.argv[2]
 PY
 
   curl -sS --max-time 10 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/wallet_after.json" "$BASE_URL/api/v1/wallet" >/dev/null
-  python3 - "$TMP_DIR/wallet_after.json" <<'PY'
+  python3 - "$TMP_DIR/wallet_after.json" "$INIT_BAL" <<'PY'
 import json, sys
 bal = json.load(open(sys.argv[1]))["data"]["balanceVnd"]
-assert bal == 9_500_000, f"Unexpected post-confirm wallet balanceVnd: {bal}"
+expected = int(sys.argv[2]) - 500_000
+assert bal == expected, f"Unexpected post-confirm wallet balanceVnd: {bal} (expected {expected})"
 PY
-  pass "POST /confirm -> 200 SUCCEEDED + idempotent replay + balance 9500000"
+  pass "POST /confirm -> 200 SUCCEEDED + idempotent replay + balance delta -500000"
 
   # Second independent session cannot read A's draft or transaction
   SESS_B_CODE="$(curl -sS --max-time 10 -c "$TMP_DIR/cookiesB.txt" -o /dev/null -w '%{http_code}' \
@@ -198,10 +201,11 @@ if [[ "$VERIFY_M4" == "true" ]]; then
   [[ "$BILL_CONF_CODE" == "200" ]] || fail "PAY_BILL confirm returned HTTP $BILL_CONF_CODE"
 
   curl -sS --max-time 10 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/wallet_bill.json" "$BASE_URL/api/v1/wallet" >/dev/null
-  python3 - "$TMP_DIR/wallet_bill.json" <<'PY'
+  python3 - "$TMP_DIR/wallet_bill.json" "$INIT_BAL" <<'PY'
 import json, sys
 bal = json.load(open(sys.argv[1]))["data"]["balanceVnd"]
-assert bal == 9_180_000, f"Unexpected post-bill balanceVnd: {bal}"
+expected = int(sys.argv[2]) - 820_000
+assert bal == expected, f"Unexpected post-bill balanceVnd: {bal} (expected {expected})"
 PY
 
   BILL_REP_CODE="$(curl -sS --max-time 20 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/bill_rep.json" -w '%{http_code}' \
@@ -214,7 +218,7 @@ import json, sys
 d = json.load(open(sys.argv[1]))["data"]
 assert d["outcome"] == "DECLINED" and d["reasonCode"] == "BILL_ALREADY_PAID", d
 PY
-  pass "M4 PAY_BILL confirm + 9180000 balance + BILL_ALREADY_PAID verified"
+  pass "M4 PAY_BILL confirm + delta -820000 + BILL_ALREADY_PAID verified"
 
   # 9. CINEMA_CHECKOUT Branch B -> PATCH qty 2->3 -> confirm (balance 8,910,000)
   CIN_TURN_CODE="$(curl -sS --max-time 20 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/cin_turn.json" -w '%{http_code}' \
@@ -248,12 +252,13 @@ PY
   [[ "$CIN_CONF_CODE" == "200" ]] || fail "CINEMA_CHECKOUT confirm returned HTTP $CIN_CONF_CODE"
 
   curl -sS --max-time 10 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/wallet_cin.json" "$BASE_URL/api/v1/wallet" >/dev/null
-  python3 - "$TMP_DIR/wallet_cin.json" <<'PY'
+  python3 - "$TMP_DIR/wallet_cin.json" "$INIT_BAL" <<'PY'
 import json, sys
 bal = json.load(open(sys.argv[1]))["data"]["balanceVnd"]
-assert bal == 8_910_000, f"Unexpected post-cinema balanceVnd: {bal}"
+expected = int(sys.argv[2]) - 1_090_000
+assert bal == expected, f"Unexpected post-cinema balanceVnd: {bal} (expected {expected})"
 PY
-  pass "M4 CINEMA_CHECKOUT Branch B + PATCH 270000 + confirm 8910000 verified"
+  pass "M4 CINEMA_CHECKOUT Branch B + PATCH 270000 + delta -1090000 verified"
 
   # 10. Voice TTS (200 audio/mpeg + no-store) & stale draft response -> 409 SPEECH_SOURCE_STALE
   BAL_TURN_CODE="$(curl -sS --max-time 20 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/bal_turn.json" -w '%{http_code}' \
