@@ -58,7 +58,7 @@ export function EvaluationDashboard() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <BarChart3 className="size-5 text-accent" />
+            <BarChart3 className="size-5 text-foreground" />
             <CardTitle>Bảng Đánh giá Thực nghiệm AI, Voice, Độ trễ &amp; Usability</CardTitle>
           </div>
           <CardDescription>
@@ -76,7 +76,7 @@ export function EvaluationDashboard() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Icon className="size-4 text-accent shrink-0" />
+                    <Icon className="size-4 text-foreground shrink-0" />
                     <h3 className="text-sm font-semibold">{track.title}</h3>
                   </div>
                   <Badge variant="outline" className="text-[10px]">

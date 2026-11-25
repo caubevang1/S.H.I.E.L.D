@@ -34,7 +34,7 @@ export function BlockedShieldCard({
       data-reason={reasonCode}
       role="status"
       className={cn(
-        "space-y-2.5 rounded-xl border border-destructive/40 bg-destructive/5 p-3.5 text-sm",
+        "space-y-2.5 rounded-2xl border border-destructive/40 bg-destructive/5 p-3.5 text-sm",
         seniorMode && "p-4 text-base",
       )}
     >

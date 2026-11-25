@@ -385,7 +385,7 @@ export function ArenaReportViewer({ mode }: { mode: "arena" | "evaluation" }) {
                         className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
                           familyFilter === fam.id
                             ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-card hover:border-accent"
+                            : "bg-card hover:border-foreground/40"
                         }`}
                       >
                         {fam.label}

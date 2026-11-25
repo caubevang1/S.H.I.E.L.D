@@ -56,8 +56,8 @@ export function AuthForm({ register = false }: { register?: boolean }) {
 
   return (
     <div className="w-full max-w-[25rem] space-y-6">
-      <header className="space-y-2">
-        <h1 className="text-[28px] font-bold tracking-tight">{register ? "Tạo tài khoản" : "Đăng nhập"}</h1>
+      <header className="space-y-1.5">
+        <h1 className="text-[28px] font-bold tracking-tight text-foreground">{register ? "Tạo tài khoản" : "Đăng nhập"}</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
           {register ? "Tạo tài khoản để mở ví và dùng Trợ lý AI." : "Dùng email đã đăng ký TrustPay."}
         </p>

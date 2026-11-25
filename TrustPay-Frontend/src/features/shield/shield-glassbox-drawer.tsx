@@ -68,7 +68,7 @@ export function ShieldGlassBoxDrawer({
       <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
         <SheetHeader className="border-b border-border pb-3">
           <SheetTitle className="flex items-center gap-2">
-            <ShieldCheck className="size-5 text-accent" />
+            <ShieldCheck className="size-5 text-foreground" />
             <span>AgentShield Glass-Box Inspector</span>
           </SheetTitle>
           <SheetDescription>
@@ -86,7 +86,7 @@ export function ShieldGlassBoxDrawer({
           <div data-testid="glassbox-station-1" className="rounded-xl border border-border p-3 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold">
-                <EyeOff className="size-4 text-accent" />
+                <EyeOff className="size-4 text-foreground" />
                 <span>1. Privacy Guardian</span>
               </div>
               <Badge variant="secondary">Đã lọc PII / PIN</Badge>
@@ -103,7 +103,7 @@ export function ShieldGlassBoxDrawer({
           <div data-testid="glassbox-station-2" className="rounded-xl border border-border p-3 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold">
-                <Cpu className="size-4 text-accent" />
+                <Cpu className="size-4 text-foreground" />
                 <span>2. LLM Data Plane</span>
               </div>
               <Badge variant="outline">authority = NONE</Badge>
@@ -125,7 +125,7 @@ export function ShieldGlassBoxDrawer({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold">
-                <Database className="size-4 text-accent" />
+                <Database className="size-4 text-foreground" />
                 <span>3. ToolGateway &amp; Provenance</span>
               </div>
               {untrustedQuarantined ? (
@@ -157,7 +157,7 @@ export function ShieldGlassBoxDrawer({
                 {policyDecision === "BLOCK" ? (
                   <ShieldAlert className="size-4 text-destructive" />
                 ) : (
-                  <LockKeyhole className="size-4 text-accent" />
+                  <LockKeyhole className="size-4 text-foreground" />
                 )}
                 <span>4. AgentShield Control Plane</span>
               </div>

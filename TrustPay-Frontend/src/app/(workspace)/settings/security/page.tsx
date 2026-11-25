@@ -68,7 +68,7 @@ export default function SecurityPage() {
       <Card>
       <CardHeader>
         <div className="flex items-center gap-2">
-          <ShieldCheck className="size-5 text-accent" />
+          <ShieldCheck className="size-5 text-foreground" />
           <CardTitle>Sự kiện AgentShield</CardTitle>
         </div>
         <CardDescription>
@@ -144,7 +144,7 @@ export default function SecurityPage() {
           <>
             <div className="space-y-3">
               {eventsQuery.data.items.map((ev) => (
-                <div key={ev.eventId} className="rounded-xl border border-border p-3 text-sm space-y-1">
+                <div key={ev.eventId} className="space-y-1 rounded-2xl border border-border p-3.5 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Badge variant="outline" className="font-mono text-xs">

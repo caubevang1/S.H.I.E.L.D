@@ -37,11 +37,11 @@ interface DraftReviewProps {
   onInspect: (correlationId: string) => void;
 }
 
-function Detail({ label, children }: { label: string; children: ReactNode }) {
+function Detail({ label, dark = false, children }: { label: string; dark?: boolean; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-2 py-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words text-right font-medium">{children}</dd>
+      <dt className={dark ? "text-hero-muted" : "text-muted-foreground"}>{label}</dt>
+      <dd className={cn("min-w-0 break-words text-right font-medium", dark && "text-white")}>{children}</dd>
     </div>
   );
 }
@@ -68,7 +68,7 @@ export function DraftReview({
 
   return (
     <Card id="review-transaction" tabIndex={-1} data-testid="trusted-draft-card"
-      className={cn("scroll-mt-4 rounded-[20px] border-t-4 border-t-accent/70", seniorMode && "ring-2 ring-accent/50")}>
+      className={cn("scroll-mt-4 rounded-[22px] border-t-4 border-t-primary", seniorMode && "ring-2 ring-primary/60")}>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle className={cn("text-lg font-semibold", seniorMode && "text-xl")}>Xem lại giao dịch</CardTitle>
         {draft && (
@@ -87,24 +87,24 @@ export function DraftReview({
         )}
         {draft && !loadError && (
           <div className={cn("space-y-4 text-sm", seniorMode && "text-base")}>
-            <div className="rounded-2xl bg-secondary p-3.5 sm:p-4">
+            <div className="hero-card-surface rounded-2xl p-4">
               <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-secondary-foreground">{formatOperationLabel(draft.operation)}</p>
-                  <p className="mt-1 break-words text-base font-semibold">{draft.recipient.displayName}</p>
-                  {draft.recipient.maskedAccount && <p className="break-words text-xs text-muted-foreground">{draft.recipient.maskedAccount}</p>}
+                  <p className="text-xs font-medium text-hero-muted">{formatOperationLabel(draft.operation)}</p>
+                  <p className="mt-1 break-words text-base font-semibold text-white">{draft.recipient.displayName}</p>
+                  {draft.recipient.maskedAccount && <p className="break-words text-xs text-hero-muted">{draft.recipient.maskedAccount}</p>}
                 </div>
                 <div className="min-w-0 sm:ml-auto sm:text-right">
-                  <p className="text-xs font-medium text-secondary-foreground">Tổng tiền</p>
-                  <p data-testid="draft-total-vnd" className="mt-1 break-words text-2xl leading-none font-semibold tracking-tight tabular-nums">
+                  <p className="text-xs font-medium text-hero-muted">Tổng tiền</p>
+                  <p data-testid="draft-total-vnd" className="mt-1 break-words text-2xl leading-none font-bold tracking-tight text-white tabular-nums">
                     {formatVnd(draft.totalVnd)}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">Phí {formatVnd(draft.feeVnd)}</p>
+                  <p className="mt-1 text-xs text-hero-muted">Phí {formatVnd(draft.feeVnd)}</p>
                 </div>
               </div>
               {draft.operation === "PAY_BILL" && "periodKey" in draft.operationDetails && (
-                <dl className="mt-2 border-t border-foreground/10">
-                  <Detail label="Kỳ hóa đơn"><span data-testid="draft-period-key">{draft.operationDetails.periodKey}</span></Detail>
+                <dl className="mt-3 border-t border-white/15 pt-1">
+                  <Detail label="Kỳ hóa đơn" dark><span data-testid="draft-period-key">{draft.operationDetails.periodKey}</span></Detail>
                 </dl>
               )}
             </div>
@@ -171,13 +171,13 @@ export function DraftReview({
                 </div>
               </div>
             )}
-            <div className="divide-y divide-foreground/10 border-t border-foreground/10">
+            <div className="divide-y divide-border/80 border-t border-border/80">
               <details className="group">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg font-medium [&::-webkit-details-marker]:hidden">
                   Chi tiết giao dịch
                   <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
                 </summary>
-                <dl className="divide-y divide-foreground/10">
+                <dl className="divide-y divide-border/80">
                   <Detail label="Ví nguồn">{draft.source.displayName}</Detail>
                   <Detail label="Số tiền">{formatVnd(draft.amountVnd)}</Detail>
                   <Detail label="Ghi chú">{draft.note || "—"}</Detail>
@@ -185,8 +185,8 @@ export function DraftReview({
                 </dl>
               </details>
               <Button type="button" variant="ghost" data-testid="draft-glassbox-btn"
-                className="justify-start px-1 text-muted-foreground" onClick={() => onInspect(draft.correlationId)}>
-                <ShieldCheck className="text-accent" aria-hidden="true" />
+                className="justify-start px-1 text-muted-foreground hover:text-foreground" onClick={() => onInspect(draft.correlationId)}>
+                <ShieldCheck className="text-foreground" aria-hidden="true" />
                 Chi tiết bảo vệ
               </Button>
             </div>

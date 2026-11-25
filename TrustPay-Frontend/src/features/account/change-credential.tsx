@@ -55,7 +55,7 @@ export function ChangeCredential({ kind }: { kind: "password" | "pin" }) {
         setUpdated(false);
       }}>
         <DialogTrigger render={<Button variant="ghost" className="min-h-12 w-full justify-start rounded-xl px-1" />}>
-          <Icon className="size-4 text-accent" aria-hidden="true" />
+          <Icon className="size-4 text-foreground" aria-hidden="true" />
           {title}
           <ChevronRight className="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
         </DialogTrigger>

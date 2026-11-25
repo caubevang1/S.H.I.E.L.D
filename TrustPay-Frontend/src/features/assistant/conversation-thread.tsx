@@ -1,6 +1,6 @@
 "use client";
 
-import { BotMessageSquare, Loader2, ShieldCheck, Square, Volume2 } from "lucide-react";
+import { Loader2, ShieldCheck, Sparkles, Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { BlockedShieldCard, PROTECTION_REASON_CODES } from "@/features/shield/blocked-shield-card";
@@ -56,8 +56,8 @@ export function ConversationThread({
       className="min-w-0 space-y-3 py-4 md:max-h-[min(62dvh,680px)] md:overflow-y-auto md:overscroll-contain md:px-5">
       {!hasMessages ? (
         <div className="grid min-h-60 place-content-center justify-items-center gap-3 px-3 py-6 text-center">
-          <span className="grid size-12 place-items-center rounded-[18px] bg-secondary text-secondary-foreground">
-            <BotMessageSquare className="size-6" aria-hidden="true" />
+          <span className="grid size-12 place-items-center rounded-2xl bg-muted text-foreground ring-1 ring-border/70">
+            <Sparkles className="size-6" aria-hidden="true" />
           </span>
           <p className={cn("max-w-[28ch] text-lg font-semibold tracking-tight", seniorMode && "text-xl")}>
             {hint ?? "Bạn muốn làm gì trong ví?"}
@@ -80,11 +80,11 @@ export function ConversationThread({
           ))}
           {pendingText && (
             <div className="space-y-1.5">
-              <div className="ml-auto w-fit max-w-[92%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-secondary p-3 text-secondary-foreground">
+              <div className="ml-auto w-fit max-w-[92%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-primary px-3.5 py-2.5 text-primary-foreground shadow-xs">
                 {pendingText}
               </div>
               <div data-testid="turn-progress-pill" className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin text-accent motion-reduce:animate-none" aria-hidden="true" />
+                <Loader2 className="size-4 animate-spin text-foreground motion-reduce:animate-none" aria-hidden="true" />
                 Đang xử lý yêu cầu…
               </div>
             </div>
@@ -104,7 +104,7 @@ function MessageBubble({
 }) {
   if (message.role === "USER") {
     return (
-      <div className={cn("ml-auto w-fit max-w-[92%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-secondary p-3 leading-relaxed text-secondary-foreground", seniorMode && "text-lg")}>
+      <div className={cn("ml-auto w-fit max-w-[92%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-primary px-3.5 py-2.5 leading-relaxed text-primary-foreground shadow-xs", seniorMode && "text-lg")}>
         {message.text}
       </div>
     );
@@ -120,7 +120,7 @@ function MessageBubble({
   }
 
   return (
-    <div className={cn("w-fit max-w-[96%] space-y-3 break-words rounded-2xl rounded-bl-sm bg-card p-3 text-base leading-relaxed ring-1 ring-foreground/10", seniorMode && "text-lg")}>
+    <div className={cn("w-fit max-w-[96%] space-y-3 break-words rounded-[20px] rounded-bl-md bg-muted/60 p-3.5 text-base leading-relaxed ring-1 ring-border/80 dark:bg-muted/40", seniorMode && "text-lg")}>
       <p className="whitespace-pre-wrap">{message.text}</p>
       {riskSignals?.length ? <RiskFrictionBanner signals={riskSignals} onPlayTts={play} seniorMode={seniorMode} /> : null}
       {contactOptions?.length ? (
@@ -139,13 +139,13 @@ function MessageBubble({
         <div className="flex flex-wrap gap-1">
           {inspect && (
             <Button variant="ghost" data-testid="inspect-shield-btn" onClick={inspect}
-              className={cn("min-h-11 px-2 text-xs text-muted-foreground", seniorMode && "min-h-12 text-sm")}>
-              <ShieldCheck className="size-4 text-accent" aria-hidden="true" />
+              className={cn("min-h-11 px-2 text-xs text-muted-foreground hover:text-foreground", seniorMode && "min-h-12 text-sm")}>
+              <ShieldCheck className="size-4 text-foreground" aria-hidden="true" />
               Chi tiết bảo vệ
             </Button>
           )}
           <Button variant="ghost" data-testid="tts-play-btn" onClick={play}
-            className={cn("min-h-11 px-2 text-xs text-muted-foreground", seniorMode && "min-h-12 text-sm")}>
+            className={cn("min-h-11 px-2 text-xs text-muted-foreground hover:text-foreground", seniorMode && "min-h-12 text-sm")}>
             {speaking ? <Square className="size-4" aria-hidden="true" /> : <Volume2 className="size-4" aria-hidden="true" />}
             {speaking ? "Dừng đọc" : "Nghe phản hồi"}
           </Button>

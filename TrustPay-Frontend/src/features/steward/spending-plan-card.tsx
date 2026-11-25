@@ -31,14 +31,14 @@ export function SpendingPlanCard({
     <Card
       data-testid="spending-plan-card"
       className={cn(
-        "border-primary/30 bg-card",
-        seniorMode && "border-2 border-primary text-base"
+        "border-border bg-card",
+        seniorMode && "border-2 border-foreground text-base"
       )}
     >
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Lock className="size-4 text-accent" />
+            <Lock className="size-4 text-foreground" />
             <CardTitle className={cn("text-base", seniorMode && "text-lg")}>
               Kế hoạch chi tiêu
             </CardTitle>
@@ -79,14 +79,14 @@ export function SpendingPlanCard({
             {plan.segments.plannedUnpaidVnd > 0 && (
               <div
                 style={{ width: pct(plan.segments.plannedUnpaidVnd) }}
-                className="bg-sky-500 transition-all"
+                className="bg-indigo-600 transition-all dark:bg-indigo-400"
                 title={`Dự kiến chi: ${formatVnd(plan.segments.plannedUnpaidVnd)}`}
               />
             )}
             {plan.segments.projectedRemainingVnd > 0 && (
               <div
                 style={{ width: pct(plan.segments.projectedRemainingVnd) }}
-                className="bg-primary/25 transition-all"
+                className="bg-foreground/20 transition-all"
                 title={`Còn có thể chi: ${formatVnd(plan.segments.projectedRemainingVnd)}`}
               />
             )}
@@ -113,7 +113,7 @@ export function SpendingPlanCard({
             </div>
             <div className="rounded-lg border border-border/70 bg-muted/30 p-2">
               <div className="flex items-center gap-1.5 text-muted-foreground">
-                <span className="inline-block size-2.5 rounded-full bg-sky-500" />
+                <span className="inline-block size-2.5 rounded-full bg-indigo-600 dark:bg-indigo-400" />
                 <span>Dự kiến chi</span>
               </div>
               <p data-testid="plan-planned-vnd" className="mt-0.5 font-bold tabular-nums">
@@ -122,12 +122,12 @@ export function SpendingPlanCard({
             </div>
             <div className="rounded-lg border border-border/70 bg-muted/30 p-2">
               <div className="flex items-center gap-1.5 text-muted-foreground">
-                <span className="inline-block size-2.5 rounded-full bg-primary/40" />
+                <span className="inline-block size-2.5 rounded-full bg-foreground/25" />
                 <span>Khả dụng sau chừa</span>
               </div>
               <p
                 data-testid="plan-available-vnd"
-                className="mt-0.5 font-bold tabular-nums text-accent"
+                className="mt-0.5 font-bold tabular-nums text-foreground"
               >
                 {formatVnd(plan.availableNowVnd)}
               </p>
@@ -174,7 +174,7 @@ export function SpendingPlanCard({
                     ) : isChecking ? (
                       <Clock3 className="size-4 text-amber-600 shrink-0" />
                     ) : (
-                      <Clock3 className="size-4 text-sky-600 shrink-0" />
+                      <Clock3 className="size-4 text-indigo-600 shrink-0 dark:text-indigo-400" />
                     )}
                     <span className="font-medium truncate">{item.label}</span>
                   </div>

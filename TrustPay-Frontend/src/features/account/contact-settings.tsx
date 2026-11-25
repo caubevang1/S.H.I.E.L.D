@@ -52,7 +52,7 @@ export function ContactSettings() {
         <Button variant="outline" onClick={() => void contacts.refetch()} disabled={contacts.isFetching}>Thử lại</Button>
       </div>}
       {contacts.data?.items.length === 0 && <p className="text-sm text-muted-foreground">Chưa có người nhận trong danh bạ.</p>}
-      <ul className="divide-y divide-foreground/10 rounded-[24px] bg-card px-4 ring-1 ring-foreground/10 empty:hidden sm:px-5">
+      <ul className="divide-y divide-border/80 rounded-[24px] bg-card px-4 ring-1 ring-border/90 empty:hidden sm:px-5">
         {contacts.data?.items.map((contact) => (
           <li key={contact.contactId} className="flex items-center justify-between gap-3 py-3">
             <div className="min-w-0">

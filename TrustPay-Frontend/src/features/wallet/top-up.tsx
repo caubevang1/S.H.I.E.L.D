@@ -9,14 +9,29 @@ import { Input } from "@/components/ui/input";
 import { trustPayClient } from "@/lib/api/client";
 import { TrustPayApiError } from "@/lib/api/errors";
 import { formatVnd } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-export function TopUp() {
+interface TopUpProps {
+  variant?: "default" | "hero";
+  triggerClassName?: string;
+  onNotice?: (message: string | null) => void;
+}
+
+export function TopUp({ variant = "default", triggerClassName, onNotice }: TopUpProps) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const submitting = useRef(false);
+
+  function publishNotice(message: string | null) {
+    if (onNotice) {
+      onNotice(message);
+    } else {
+      setNotice(message);
+    }
+  }
 
   async function refreshWallet() {
     await Promise.all([
@@ -32,16 +47,16 @@ export function TopUp() {
     submitting.current = true;
     setPending(true);
     setError(null);
-    setNotice(null);
+    publishNotice(null);
     try {
       const result = await trustPayClient.topUpWallet(Number(new FormData(form).get("amount")));
       setOpen(false);
-      setNotice(`Đã nạp ${formatVnd(result.amountVnd)} vào ví.`);
+      publishNotice(`Đã nạp ${formatVnd(result.amountVnd)} vào ví.`);
       await refreshWallet();
     } catch (err) {
       if (err instanceof TrustPayApiError && (err.isNetworkOrTimeout || err.status >= 500)) {
         setOpen(false);
-        setNotice("Chưa xác minh được kết quả. Hãy kiểm tra giao dịch gần đây trước khi nạp lại.");
+        publishNotice("Chưa xác minh được kết quả. Hãy kiểm tra giao dịch gần đây trước khi nạp lại.");
         await refreshWallet();
       } else {
         setError(err instanceof Error ? err.message : "Không thể nạp tiền. Vui lòng thử lại.");
@@ -52,14 +67,31 @@ export function TopUp() {
     }
   }
 
+  const triggerButton = (
+    <Button
+      type="button"
+      variant="outline"
+      aria-label="Nạp tiền mô phỏng"
+      className={cn(
+        variant === "hero"
+          ? "h-12 w-full rounded-2xl border-transparent bg-white font-semibold text-[#111214] shadow-xs hover:bg-white/90 hover:text-[#111214] dark:bg-white dark:text-[#111214] dark:hover:bg-white/90"
+          : "border-border",
+        triggerClassName,
+      )}
+    />
+  );
+
   return (
-    <div className="space-y-2">
-      <Dialog open={open} onOpenChange={(next) => {
-        if (submitting.current) return;
-        setError(null);
-        setOpen(next);
-      }}>
-        <DialogTrigger render={<Button type="button" variant="outline" aria-label="Nạp tiền mô phỏng" className="border-foreground/25" />}>
+    <div className={cn(!onNotice && "space-y-2")}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (submitting.current) return;
+          setError(null);
+          setOpen(next);
+        }}
+      >
+        <DialogTrigger render={triggerButton}>
           <Plus aria-hidden="true" className="size-4" /> Nạp tiền
         </DialogTrigger>
         <DialogContent mobileSheet>
@@ -77,7 +109,7 @@ export function TopUp() {
           </form>
         </DialogContent>
       </Dialog>
-      {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+      {!onNotice && notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
     </div>
   );
 }

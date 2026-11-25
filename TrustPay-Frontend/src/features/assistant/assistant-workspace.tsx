@@ -3,8 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  BotMessageSquare,
   RefreshCw,
+  Sparkles,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -835,13 +835,13 @@ export function AssistantWorkspace() {
   return (
     <div className={cn("assistant-workspace mx-auto max-w-3xl space-y-4", seniorMode && "text-[18px] leading-relaxed")}>
       <header className="flex items-center gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-[16px] bg-secondary text-secondary-foreground">
-          <BotMessageSquare className="size-5" aria-hidden="true" />
+        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-secondary text-foreground ring-1 ring-border/70">
+          <Sparkles className="size-5" aria-hidden="true" />
         </span>
         <h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">Trợ lý AI</h1>
       </header>
 
-      <div className="min-w-0 md:overflow-hidden md:rounded-[24px] md:bg-card md:ring-1 md:ring-foreground/10">
+      <div className="min-w-0 md:overflow-hidden md:rounded-[24px] md:bg-card md:ring-1 md:ring-border/90">
         <ConversationThread
           messages={messages}
           pendingText={pendingTurnText}
@@ -1020,14 +1020,14 @@ export function AssistantWorkspace() {
             </DialogDescription>
           </DialogHeader>
           {activeDraft && (
-            <div className="space-y-2 rounded-[16px] bg-secondary p-3 text-sm">
+            <div className="space-y-2 rounded-2xl bg-muted p-3.5 text-sm ring-1 ring-border/70">
               <div className="flex justify-between gap-3">
-                <span className="shrink-0">Người nhận</span>
-                <span className="min-w-0 break-words text-right font-semibold">{activeDraft.recipient.displayName}</span>
+                <span className="shrink-0 text-muted-foreground">Người nhận</span>
+                <span className="min-w-0 break-words text-right font-semibold text-foreground">{activeDraft.recipient.displayName}</span>
               </div>
               <div className="flex justify-between">
-                <span>Tổng tiền</span>
-                <span className="font-bold text-accent">{formatVnd(activeDraft.totalVnd)}</span>
+                <span className="text-muted-foreground">Tổng tiền</span>
+                <span className="font-bold text-foreground tabular-nums">{formatVnd(activeDraft.totalVnd)}</span>
               </div>
             </div>
           )}

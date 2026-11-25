@@ -56,7 +56,7 @@ export function ChatComposer({
   const canCancelVoice = recording || processing || voiceState === "TRANSCRIPT_REVIEW";
 
   return (
-    <div className="assistant-dock fixed inset-x-0 z-20 border-y border-foreground/10 bg-card px-4 py-2.5 md:static md:border-b-0 md:px-5 md:py-3">
+    <div className="assistant-dock fixed inset-x-0 z-20 border-y border-border/80 bg-card/95 px-4 py-2.5 backdrop-blur-sm md:static md:border-b-0 md:bg-card md:px-5 md:py-3">
       <div className="mx-auto max-w-xl space-y-2 md:max-w-none">
         <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs font-medium text-muted-foreground">
           <p data-testid="voice-live-status" aria-live="polite" className="empty:hidden">
@@ -78,14 +78,14 @@ export function ChatComposer({
         <form onSubmit={onSubmit} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
           {recording ? (
             <Button key="voice-stop" type="button" aria-label="Dừng ghi âm" variant="destructive"
-              data-testid="voice-stop-btn" className={cn("h-11 min-w-11 rounded-xl px-2", seniorMode && "h-12 min-w-12")}
+              data-testid="voice-stop-btn" className={cn("h-11 min-w-11 rounded-2xl px-2", seniorMode && "h-12 min-w-12")}
               onClick={voice.stopFromButton}>
               <MicOff aria-hidden="true" /><span className="text-xs">{voice.recordSeconds}s</span>
             </Button>
           ) : (
             <Button key="voice-record" type="button" aria-label="Ghi âm bằng micro" variant="outline"
               aria-describedby="voice-disclosure" data-testid="voice-record-btn"
-              className={cn("size-11 touch-none rounded-[14px] border-foreground/25 px-0 text-accent", seniorMode && "size-12")}
+              className={cn("size-11 touch-none rounded-2xl border-border px-0 text-foreground", seniorMode && "size-12")}
               disabled={sttQuotaExhausted || processing || pending}
               onPointerDown={(event) => {
                 if (event.isPrimary && event.button === 0) voice.startPress();
@@ -97,15 +97,15 @@ export function ChatComposer({
           <Input data-testid="chat-input" value={text}
             onChange={(event) => onTextChange(event.target.value)}
             aria-label="Yêu cầu của bạn" placeholder="Nhập yêu cầu…" enterKeyHint="send" readOnly={pending}
-            className={cn("min-w-0 bg-background", seniorMode && "h-12")} maxLength={2000} />
+            className={cn("min-w-0 bg-muted/50 dark:bg-background", seniorMode && "h-12")} maxLength={2000} />
           <Button type="submit" data-testid="chat-send-btn" aria-label="Gửi yêu cầu"
-            className={cn("h-11 px-3", seniorMode && "h-12 min-w-12 px-4")} disabled={!text.trim() || pending}>
+            className={cn("h-11 px-3.5", seniorMode && "h-12 min-w-12 px-4")} disabled={!text.trim() || pending}>
             {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send aria-hidden="true" />}
             <span className="sr-only sm:not-sr-only">Gửi</span>
           </Button>
         </form>
         {reviewTarget && (
-          <a href={`#${reviewTarget}`} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-secondary px-3 text-sm font-semibold text-secondary-foreground">
+          <a href={`#${reviewTarget}`} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-secondary px-3 text-sm font-semibold text-foreground ring-1 ring-border/80">
             Xem lại giao dịch <ChevronUp className="ml-auto size-4" aria-hidden="true" />
           </a>
         )}
