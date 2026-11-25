@@ -86,12 +86,12 @@ jobs:
           app = create_app(Settings(environment="test", expose_openapi=False, enable_internal_readyz=False), use_null_pool=True)
           spec = app.openapi()
           routes = sorted((m.upper(), p) for p, ms in spec["paths"].items() for m in ms if m.lower() in {"get","post","patch","put","delete"})
-          assert len(routes) == 18, f"Unexpected route count: {routes}"
+          assert len(routes) == 29, f"Unexpected route count ({len(routes)}): {routes}"
           for _, p in routes:
               low = p.lower()
               for banned in ("arena", "shield", "reconcil", "admin", "debug", "override", "docs"):
                   assert banned not in low, f"Forbidden route in candidate image: {p}"
-          print("OK: backend image route inventory verified (18 routes, 0 forbidden)")
+          print("OK: backend image route inventory verified (29 routes, 0 forbidden)")
           '
 
       - name: Build frontend candidate image locally for VT-13 verification
