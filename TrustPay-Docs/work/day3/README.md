@@ -1,7 +1,7 @@
 # Day 3 — Chuyển tiền có bảo vệ (M2 — Protected Transfer)
 
 **Ngày:** 26/11/2026 (UTC+7) · **Mốc kế hoạch:** M2 — Protected transfer  
-**Trạng thái:** **Ready to execute** (đã qua Gate M1 4/4; đã dựng nền AWS `trustpay-demo` (`c7i-flex.large`, `ap-southeast-1`, `trustpay.duckdns.org`) và chuẩn bị đầy đủ cầu nối triển khai `Repo → GHCR → EC2`).
+**Trạng thái:** **M2 Local Code & E2E Passed (3/4 tiêu chí cục bộ đạt · Chờ Operator chạy GHCR + EC2 rollout cho M2-06 Smoke HTTPS)** — đã hoàn tất `M2-01`–`M2-05` trên PostgreSQL 16.11 và Next.js live (`NEXT_PUBLIC_MOCK_API=false`); cấu hình `M2-06` (`0002_m2_protected_transfer`, `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=false`) đã sẵn sàng.
 
 [Hướng dẫn nhật ký công việc](../README.md) · [Nhật ký Day 2 (M1)](../day2/README.md) · [Danh mục TrustPay Docs](../../README.md) · [Master Timeline](../../14.%20Master%20timelines.md) · [Staffing Plan](../../15.%20Resource%20%26%20Staffing%20Plan.md) · [Deployment Infrastructure](../../09.%20Deployment%20infrastructure.md)
 
@@ -21,29 +21,29 @@
 
 Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md) và [Staffing Plan §15.3](../../15.%20Resource%20%26%20Staffing%20Plan.md). **Ưu tiên thứ nhất (đường găng):** ghép lát cắt dọc chuyển tiền giả lập từ yêu cầu tiếng Việt đến receipt nguyên tử trên PostgreSQL 16 và kiểm smoke HTTPS sớm trên EC2.
 
-- [ ] **M2-01 · Alembic `0002_m2_protected_transfer` & Ràng buộc sổ cái — A.**
-  - **Đầu ra:** Migration `0002_m2_protected_transfer` tạo bảng `drafts`, `draft_versions`, `confirmations`, `mandates`, `transactions`, `ledger_entries`, `receipts`, constraint trigger DB-05 (kiểm cân bằng debit = credit, số dư không âm lúc commit) và phân quyền tối thiểu cho `trustpay_runtime` (chỉ DML được phép, không `UPDATE`/`DELETE` trên ledger/receipt/audit).
-  - **Điều kiện xong:** `alembic upgrade head` chạy sạch trên PostgreSQL 16 từ `0001_m1_foundations`; test integration chứng minh role runtime không thể sửa/xóa ledger hay receipt.
+- [x] **M2-01 · Alembic `0002_m2_protected_transfer` & Ràng buộc sổ cái — A.** [Chi tiết M2-01](M2-01.md)
+  - **Đầu ra:** Migration `0002_m2_protected_transfer` tạo bảng `transaction_drafts`, `draft_versions`, `confirmation_requests`, `mandates`, `transactions`, `ledger_entries`, `receipts` (đồng bộ tên bảng Doc 04 §2.2), constraint trigger DB-05 (`check_complete_transaction`) và phân quyền tối thiểu cho `trustpay_runtime` (chỉ DML được phép, không `UPDATE`/`DELETE` trên `draft_versions`, `transactions`, `ledger_entries`, `receipts`, `security_events`, `messages`).
+  - **Điều kiện xong:** `alembic upgrade head` chạy sạch trên PostgreSQL 16.11 từ `0001_m1_foundations`; `test_m2_01_runtime_role_immutability_and_db05_trigger` pass.
 
-- [ ] **M2-02 · Conversation Service, LangGraph Branch A (`TRANSFER` / `QUERY`) & `ToolGateway` — A + B.**
-  - **Đầu ra:** Service quản lý hội thoại (`POST /api/v1/conversations`, `POST /api/v1/conversations/{id}/messages`, `GET /api/v1/drafts/{id}`) với lease `CONVERSATION_BUSY`, Hybrid Guarded LangGraph nhánh `TRANSFER`/`QUERY` dùng Mock Adapter và 8-tool `ToolGateway` (`find_contacts`, `propose_draft`), làm rõ tên trùng (`Minh`) và tiền mơ hồ trước khi dựng draft bất biến.
-  - **Điều kiện xong:** Architecture test import boundary tiếp tục pass 100%; gửi turn tạo draft thành công nhưng ví chưa bị trừ tiền.
+- [x] **M2-02 · Conversation Service, LangGraph Branch A (`TRANSFER` / `QUERY`), `ToolGateway` & Draft Edit/Cancel — A + B.** [Chi tiết M2-02](M2-02.md)
+  - **Đầu ra:** Service quản lý hội thoại (`POST /api/v1/conversations`, `POST /api/v1/conversations/{id}/messages`), đọc/sửa/hủy draft (`GET /api/v1/drafts/{id}`, `PATCH /api/v1/drafts/{id}`, `POST /api/v1/drafts/{id}/cancel` cho `TRANSFER` để nối trọn nút Sửa/Hủy trên UI `/assistant`) với lease `CONVERSATION_BUSY`, Hybrid Guarded LangGraph nhánh `TRANSFER`/`QUERY` dùng Mock Adapter và 8-tool `ToolGateway` (`find_contacts`, `propose_draft`, ...), làm rõ tên trùng (`Minh`) và tiền mơ hồ trước khi dựng draft bất biến.
+  - **Điều kiện xong:** Architecture test import boundary (`2/2`) pass 100%; unit tests (`tests/unit/`) pass; gửi turn tạo draft thành công nhưng ví chưa bị trừ tiền.
 
-- [ ] **M2-03 · Confirm Engine (T1/T2/T3), Mandate HMAC-SHA256, AgentShield cơ bản & Lookup/Receipt — A.**
-  - **Đầu ra:** Xác thực Demo PIN (`argon2-cffi`, giới hạn 5 lần/15 phút/phiên), đăng ký T1 (`Idempotency-Key`), cấp Mandate HMAC-SHA256 TTL 120s, kiểm cuối AgentShield thuần Python, commit T2 (`READ COMMITTED`, khóa theo thứ tự ID tăng dần, ghi double-entry + receipt + audit cùng transaction), chốt T3 khi fail; hoàn thiện `POST /api/v1/drafts/{id}/confirm`, `GET /api/v1/confirmations/status`, `GET /api/v1/transactions`, `GET /api/v1/transactions/{id}`, `GET /api/v1/security/events`.
-  - **Điều kiện xong:** Integration tests PostgreSQL 16 (`VT-02`, `VT-03`) chứng minh: 1 confirm hợp lệ sinh đúng 1 receipt và cân bằng debit/credit; PIN sai / hết hạn / snapshot sai / thiếu confirm bị AgentShield chặn, không debit.
+- [x] **M2-03 · Confirm Engine (T1/T2/T3), Mandate HMAC-SHA256, AgentShield cơ bản & Lookup/Receipt — A.** [Chi tiết M2-03](M2-03.md)
+  - **Đầu ra:** Xác thực Demo PIN (`argon2-cffi`, giới hạn 5 lần/15 phút/phiên), đăng ký T1 (`Idempotency-Key`), cấp Mandate HMAC-SHA256 TTL 120s, kiểm cuối AgentShield thuần Python, commit T2 (`READ COMMITTED`, khóa theo thứ tự ID tăng dần, ghi double-entry + receipt + audit cùng transaction), chốt T3 khi fail; cổng `TRUSTPAY_PUBLIC_CONFIRM_ENABLED` (mặc định `true` ở local/CI, `false` trên EC2 trước Gate M3 → `503 API_UNAVAILABLE`); hoàn thiện `POST /api/v1/drafts/{id}/confirm`, `GET /api/v1/confirmations/status`, `GET /api/v1/transactions`, `GET /api/v1/transactions/{id}`, `GET /api/v1/security/events`.
+  - **Điều kiện xong:** `ruff check`, `mypy` (80 files) và `pytest` (`24/24`, gồm `VT-01`, `VT-02`, `VT-03` trên PG 16.11) pass 100%.
 
-- [ ] **M2-04 · Nối Frontend Live API (`NEXT_PUBLIC_MOCK_API=false`) cho Luồng Chuyển tiền — B.**
+- [x] **M2-04 · Nối Frontend Live API (`NEXT_PUBLIC_MOCK_API=false`) cho Luồng Chuyển tiền — B.** [Chi tiết M2-04](M2-04.md)
   - **Đầu ra:** Màn hình `/assistant`, `/dashboard`, `/transactions`, `/transactions/[id]`, `/security` đọc/ghi API thật qua same-origin `/api/v1/*`: Start/Reset demo, chọn danh bạ khi trùng tên, hiển thị `TrustedDraftCard` (snapshot + version + TTL), `DemoPinDialog` (không lưu PIN vào query cache), receipt sau commit và danh sách lịch sử/security events.
-  - **Điều kiện xong:** `eslint .`, `tsc --noEmit`, `pnpm build` (chế độ `NEXT_PUBLIC_MOCK_API=false`) đạt 0 lỗi; không optimistic debit trên UI.
+  - **Điều kiện xong:** `pnpm install --frozen-lockfile`, `eslint .`, `tsc --noEmit`, `NEXT_PUBLIC_MOCK_API=false pnpm build` (10 routes) đạt 0 lỗi; không optimistic debit trên UI.
 
-- [ ] **M2-05 · Playwright E2E Baseline (`E2E-01`, `E2E-02`) — B.**
-  - **Đầu ra:** Bộ test Playwright chạy trên stack thật (`NEXT_PUBLIC_MOCK_API=false` + Mock Provider): `E2E-01` (Start demo → kiểm ví 10.000.000 VND + Reset thu hồi phiên) và `E2E-02` (Chat chuyển tiền → chọn `Minh` → xác nhận chưa debit trước confirm → nhập PIN → nhận 1 receipt & số dư giảm đúng).
-  - **Điều kiện xong:** `E2E-01` và `E2E-02` pass ổn định trên local/CI.
+- [x] **M2-05 · Playwright E2E Baseline (`E2E-01`, `E2E-02`) — B.** [Chi tiết M2-05](M2-05.md)
+  - **Đầu ra:** Bộ test Playwright (`TrustPay-Frontend/e2e/m2-protected-transfer.spec.ts`) chạy trên stack thật (`NEXT_PUBLIC_MOCK_API=false` + FastAPI + PG 16.11 + Mock Provider): `E2E-01` (Start demo → kiểm ví 10.000.000 VND + Reset thu hồi phiên) và `E2E-02` (Chat chuyển tiền → chọn `Minh` → xác nhận chưa debit trước confirm → nhập PIN → nhận 1 receipt & số dư giảm còn `9.800.000 đ`).
+  - **Điều kiện xong:** `E2E-01` và `E2E-02` pass `2/2` (`2.3s`).
 
-- [ ] **M2-06 · Publish GHCR Images & Smoke HTTPS sớm trên AWS EC2 (`trustpay.duckdns.org`) — A.**
-  - **Đầu ra:** Chạy `.github/workflows/release-images.yml` (`publish=true`) lấy `@sha256:` digests; trên EC2 chạy `preflight-ec2.sh`, `bootstrap-db-roles.sh`, pull theo digest với PAT `read:packages`, chạy `migrate`, nâng `TRUSTPAY_EXPECTED_ALEMBIC_REVISION=0002_m2_protected_transfer`, bật stack và mở `WebIngress=enabled`; chạy `smoke-https.sh trustpay.duckdns.org`.
-  - **Điều kiện xong:** TLS hợp lệ, cookie `__Host-trustpay_sid` + CSRF + 404 route nội bộ (`/readyz`, `/docs`, `/arena/runs`) pass từ mạng ngoài. Nếu cổng an toàn confirm chưa hoàn tất M2/M3 thì giữ confirm ở trạng thái giới hạn kiểm nội bộ theo Timeline §14.2.
+- [ ] **M2-06 · Publish GHCR Images & Smoke HTTPS sớm trên AWS EC2 (`trustpay.duckdns.org`) — A.** [Chi tiết M2-06](M2-06.md)
+  - **Đầu ra:** Chạy `.github/workflows/release-images.yml` (`publish=true`) lấy `@sha256:` digests; trên EC2 chạy `preflight-ec2.sh`, `bootstrap-db-roles.sh`, pull theo digest với PAT `read:packages`, chạy `migrate`, nâng `TRUSTPAY_EXPECTED_ALEMBIC_REVISION=0002_m2_protected_transfer` (giữ `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=false`), bật stack và mở `WebIngress=enabled`; chạy `smoke-https.sh trustpay.duckdns.org`.
+  - **Điều kiện xong:** TLS hợp lệ, cookie `__Host-trustpay_sid` + CSRF + 404 route nội bộ (`/readyz`, `/docs`, `/arena/runs`) pass từ mạng ngoài; confirm công khai trả `503 API_UNAVAILABLE` cho tới khi qua Gate M3. *(Cấu hình Compose/`.env.example`/smoke script đã cập nhật sẵn sàng; chờ operator rollout GHCR/EC2.)*
 
 ---
 
@@ -51,10 +51,10 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md) và [Staffing P
 
 | # | Tiêu chí ra mốc M2 | Cách kiểm chứng | Trạng thái |
 |---|---|---|---|
-| 1 | Một giao dịch chuyển tiền hợp lệ qua HTTP/PostgreSQL tạo đúng 1 receipt, debit = credit | `pytest` integration `VT-02` + `E2E-02` trên PostgreSQL 16 thật | Chưa chạy |
-| 2 | Không debit trước confirm và không ghi nếu thiếu quyền/sai PIN/sai version | `pytest` integration `VT-03` kiểm số dư & bảng `ledger_entries` sau từ chối | Chưa chạy |
-| 3 | Frontend nối live API (`NEXT_PUBLIC_MOCK_API=false`) chạy được `E2E-01` & `E2E-02` | Playwright E2E log + kiểm tra zero optimistic debit | Chưa chạy |
-| 4 | Smoke HTTPS sớm trên EC2 (`trustpay.duckdns.org`) qua cổng bảo mật cơ bản | `smoke-https.sh` pass (`200 /healthz`, 404 internal/Arena, 403 CSRF, `__Host-` cookie) | Chưa chạy |
+| 1 | Một giao dịch chuyển tiền hợp lệ qua HTTP/PostgreSQL tạo đúng 1 receipt, debit = credit | `pytest` integration `VT-02` + `E2E-02` trên PostgreSQL 16 thật | **Đạt** (`pytest` 24/24 + `E2E-02` pass) |
+| 2 | Không debit trước confirm và không ghi nếu thiếu quyền/sai PIN/sai version | `pytest` integration `VT-03` kiểm số dư & bảng `ledger_entries` sau từ chối | **Đạt** (`VT-03` + DB-05 trigger pass) |
+| 3 | Frontend nối live API (`NEXT_PUBLIC_MOCK_API=false`) chạy được `E2E-01` & `E2E-02` | Playwright E2E log + kiểm tra zero optimistic debit | **Đạt** (`E2E-01` & `E2E-02` 2/2 pass) |
+| 4 | Smoke HTTPS sớm trên EC2 (`trustpay.duckdns.org`) qua cổng bảo mật cơ bản | `smoke-https.sh` pass (`200 /healthz`, 404 internal/Arena, 403 CSRF, `__Host-` cookie) | Chưa chạy (chờ operator rollout GHCR/EC2) |
 
 ---
 

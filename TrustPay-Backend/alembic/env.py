@@ -12,7 +12,9 @@ from app.core.database import Base
 from app.modules.audit import models as _audit_models  # noqa: F401
 from app.modules.conversation import models as _conversation_models  # noqa: F401
 from app.modules.identity import models as _identity_models  # noqa: F401
+from app.modules.ledger import models as _ledger_models  # noqa: F401
 from app.modules.registry import models as _registry_models  # noqa: F401
+from app.modules.transaction import models as _transaction_models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

@@ -90,6 +90,7 @@ export default function WelcomePage() {
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 size="lg"
+                data-testid="start-demo-btn"
                 onClick={handleStartDemo}
                 disabled={loading}
                 className="min-h-11 gap-2 bg-primary text-primary-foreground hover:bg-primary/90"

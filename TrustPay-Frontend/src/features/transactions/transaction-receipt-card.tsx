@@ -7,7 +7,7 @@ import { formatOperationLabel, formatUtcToVnTime, formatVnd } from "@/lib/format
 
 export function TransactionReceiptCard({ receipt }: { receipt: ReceiptDto }) {
   return (
-    <Card className="border-accent/50">
+    <Card data-testid="receipt-card" className="border-accent/50">
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="text-lg text-accent">Biên nhận giao dịch (Đã commit)</CardTitle>

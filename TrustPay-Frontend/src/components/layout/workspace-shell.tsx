@@ -42,6 +42,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [shieldOpen, setShieldOpen] = useState(true);
   const [resetting, setResetting] = useState(false);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
 
   const walletQuery = useQuery({
     queryKey: ["wallet"],
@@ -55,6 +56,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const eventsQuery = useQuery({
     queryKey: ["securityEvents"],
     queryFn: () => trustPayClient.listSecurityEvents(),
+    enabled: Boolean(walletQuery.data),
   });
 
   async function handleResetSession() {
@@ -62,6 +64,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     try {
       await trustPayClient.resetSession();
       queryClient.clear();
+      setSessionEpoch((prev) => prev + 1);
       await queryClient.invalidateQueries();
       router.refresh();
     } finally {
@@ -96,6 +99,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <Button
               variant="outline"
               size="sm"
+              data-testid="reset-session-btn"
               onClick={handleResetSession}
               disabled={resetting}
               className="min-h-9 gap-1.5"
@@ -125,7 +129,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <Wallet className="size-3.5 text-primary" />
               <span>Số dư ví demo</span>
             </div>
-            <p className="mt-1 text-xl font-bold tabular-nums text-primary">
+            <p data-testid="wallet-balance-sidebar" className="mt-1 text-xl font-bold tabular-nums text-primary">
               {walletQuery.data ? formatVnd(walletQuery.data.balanceVnd) : "—"}
             </p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">Tiền mô phỏng VND · Phí 0 đ</p>
@@ -164,7 +168,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           <div className="mb-4 lg:hidden">
             <DemoNotice compact />
           </div>
-          {children}
+          <div key={sessionEpoch}>{children}</div>
         </main>
 
         {/* Desktop right AgentShield trace panel (320px) */}

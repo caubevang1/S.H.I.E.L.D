@@ -94,3 +94,18 @@ def test_resolve_migration_url_precedence(tmp_path: Path) -> None:
         )
         == "postgresql+psycopg://fallback"
     )
+
+
+def test_m2_defaults_and_public_confirm_gate_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TRUSTPAY_PUBLIC_CONFIRM_ENABLED", raising=False)
+    monkeypatch.delenv("TRUSTPAY_EXPECTED_ALEMBIC_REVISION", raising=False)
+
+    default_settings = Settings(secrets_dir=str(tmp_path))
+    assert default_settings.expected_alembic_revision == "0002_m2_protected_transfer"
+    assert default_settings.public_confirm_enabled is True
+
+    monkeypatch.setenv("TRUSTPAY_PUBLIC_CONFIRM_ENABLED", "false")
+    gated_settings = Settings(secrets_dir=str(tmp_path))
+    assert gated_settings.public_confirm_enabled is False

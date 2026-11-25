@@ -583,21 +583,26 @@ function AssistantWorkspaceInner() {
                           Chọn đúng người nhận từ danh bạ:
                         </p>
                         <div className="flex flex-wrap gap-2">
-                          {msg.contactOptions.map((c) => (
-                            <Button
-                              key={c.contactId}
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                sendTurnMutation.mutate({
-                                  text: `Chọn ${c.displayName} (${c.maskedAccount})`,
-                                  selectedContactId: c.contactId,
-                                })
-                              }
-                            >
-                              {c.displayName} · {c.maskedAccount}
-                            </Button>
-                          ))}
+                          {msg.contactOptions.map((c) => {
+                            const isLatest = msg.id === messages[messages.length - 1]?.id;
+                            return (
+                              <Button
+                                key={c.contactId}
+                                data-testid="contact-option-btn"
+                                size="sm"
+                                variant="outline"
+                                disabled={!isLatest || sendTurnMutation.isPending}
+                                onClick={() =>
+                                  sendTurnMutation.mutate({
+                                    text: `Chọn ${c.displayName} (${c.maskedAccount})`,
+                                    selectedContactId: c.contactId,
+                                  })
+                                }
+                              >
+                                {c.displayName} · {c.maskedAccount}
+                              </Button>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -675,6 +680,7 @@ function AssistantWorkspaceInner() {
                 )}
 
                 <Input
+                  data-testid="chat-input"
                   value={composerText}
                   onChange={(e) => {
                     bumpVoiceRevisionAndAbort();
@@ -687,6 +693,7 @@ function AssistantWorkspaceInner() {
 
                 <Button
                   type="submit"
+                  data-testid="chat-send-btn"
                   className="min-h-11 shrink-0 gap-1.5 bg-primary text-primary-foreground"
                   disabled={!composerText.trim() || sendTurnMutation.isPending}
                 >
@@ -730,12 +737,15 @@ function AssistantWorkspaceInner() {
 
         {confirmedResult?.receipt && <TransactionReceiptCard receipt={confirmedResult.receipt} />}
 
-        <Card>
+        <Card data-testid="trusted-draft-card">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="text-base">Trusted Draft Card</CardTitle>
               {activeDraft && (
-                <Badge variant={activeDraft.status === "SUCCEEDED" ? "default" : "outline"}>
+                <Badge
+                  data-testid="draft-version-badge"
+                  variant={activeDraft.status === "SUCCEEDED" ? "default" : "outline"}
+                >
                   v{activeDraft.version} · {activeDraft.status}
                 </Badge>
               )}
@@ -757,6 +767,10 @@ function AssistantWorkspaceInner() {
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Nghiệp vụ</span>
                     <span className="font-medium">{formatOperationLabel(activeDraft.operation)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Ví nguồn</span>
+                    <span className="font-medium">{activeDraft.source.displayName}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Người nhận</span>
@@ -810,6 +824,7 @@ function AssistantWorkspaceInner() {
                     </Button>
                     <Button
                       type="button"
+                      data-testid="open-pin-dialog-btn"
                       className="min-h-11 flex-1 gap-1.5 bg-accent text-accent-foreground hover:bg-accent/90"
                       disabled={confirmDisabled}
                       onClick={() => {
@@ -926,6 +941,7 @@ function AssistantWorkspaceInner() {
               </Button>
               <Button
                 type="submit"
+                data-testid="confirm-pin-submit-btn"
                 disabled={confirmDraftMutation.isPending}
                 className="bg-accent text-accent-foreground"
               >

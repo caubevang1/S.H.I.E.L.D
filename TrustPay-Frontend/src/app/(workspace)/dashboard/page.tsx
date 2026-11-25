@@ -37,10 +37,12 @@ export default function DashboardPage() {
   const contactsQuery = useQuery({
     queryKey: ["contacts"],
     queryFn: () => trustPayClient.getContacts(),
+    enabled: Boolean(walletQuery.data),
   });
   const txQuery = useQuery({
     queryKey: ["transactions"],
     queryFn: () => trustPayClient.listTransactions(),
+    enabled: Boolean(walletQuery.data),
   });
 
   return (
@@ -49,7 +51,10 @@ export default function DashboardPage() {
         <Card className="md:col-span-2">
           <CardHeader>
             <CardDescription>Ví mô phỏng của phiên hiện tại</CardDescription>
-            <CardTitle className="text-3xl font-bold tabular-nums text-primary">
+            <CardTitle
+              data-testid="dashboard-wallet-balance"
+              className="text-3xl font-bold tabular-nums text-primary"
+            >
               {walletQuery.isLoading
                 ? "Đang tải..."
                 : walletQuery.data

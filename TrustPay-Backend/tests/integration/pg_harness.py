@@ -19,7 +19,7 @@ from sqlalchemy import URL, create_engine, text
 from sqlalchemy.pool import NullPool
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-REVISION = "0001_m1_foundations"
+REVISION = "0002_m2_protected_transfer"
 
 
 @dataclass(frozen=True, slots=True)

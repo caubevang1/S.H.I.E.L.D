@@ -72,6 +72,14 @@ CONTACTS_CODE="$(curl -sS --max-time 10 -b "$TMP_DIR/cookies1.txt" -o /dev/null 
 [[ "$CONTACTS_CODE" == "200" ]] || fail "GET /api/v1/contacts returned HTTP $CONTACTS_CODE (expected 200)"
 pass "GET /api/v1/contacts -> 200"
 
+TX_CODE="$(curl -sS --max-time 10 -b "$TMP_DIR/cookies1.txt" -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/transactions")"
+[[ "$TX_CODE" == "200" ]] || fail "GET /api/v1/transactions returned HTTP $TX_CODE (expected 200)"
+pass "GET /api/v1/transactions -> 200"
+
+SEC_CODE="$(curl -sS --max-time 10 -b "$TMP_DIR/cookies1.txt" -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/security/events")"
+[[ "$SEC_CODE" == "200" ]] || fail "GET /api/v1/security/events returned HTTP $SEC_CODE (expected 200)"
+pass "GET /api/v1/security/events -> 200"
+
 # 6. Reset session & verify old cookie revocation
 RESET_CODE="$(curl -sS --max-time 10 -b "$TMP_DIR/cookies1.txt" -c "$TMP_DIR/cookies2.txt" -o /dev/null -w '%{http_code}' \
   -X POST \

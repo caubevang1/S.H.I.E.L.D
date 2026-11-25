@@ -1,0 +1,930 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.config import Settings
+from app.core.errors import TrustPayError
+from app.modules.agentshield.mandate import (
+    compute_confirmation_fingerprint,
+    compute_mandate_mac,
+    format_utc_datetime,
+    parse_idempotency_key_digest,
+)
+from app.modules.agentshield.policy import evaluate_transfer_policy
+from app.modules.audit.models import SecurityEvent
+from app.modules.identity.models import DemoSession, SessionUsage
+from app.modules.identity.security import AuthenticatedSession, verify_demo_pin
+from app.modules.ledger.models import LedgerEntry
+from app.modules.registry.models import Contact
+from app.modules.shared.constants import (
+    MANDATE_TTL_SECONDS,
+    PIN_MAX_ATTEMPTS,
+    PIN_WINDOW_SECONDS,
+    POLICY_VERSION,
+)
+from app.modules.transaction.draft_service import build_transfer_snapshot, db_clock
+from app.modules.transaction.models import (
+    ConfirmationRequest,
+    DraftVersion,
+    Mandate,
+    Receipt,
+    Transaction,
+    TransactionDraft,
+)
+from app.modules.wallet.models import Wallet
+
+
+class _PolicyRejected(Exception):
+    def __init__(self, reason_code: str) -> None:
+        super().__init__(reason_code)
+        self.reason_code = reason_code
+
+
+def _confirmation_result_dict(
+    *,
+    operation: str,
+    draft_id: UUID,
+    draft_version: int,
+    status: str,
+    transaction_id: UUID | None,
+    reason_code: str | None,
+    receipt: dict[str, Any] | None,
+) -> dict[str, Any]:
+    return {
+        "operation": operation,
+        "draftId": str(draft_id),
+        "draftVersion": draft_version,
+        "status": status,
+        "transactionId": str(transaction_id) if transaction_id is not None else None,
+        "reasonCode": reason_code,
+        "receipt": receipt,
+    }
+
+
+def _raise_for_terminal_confirmation(confirmation: dict[str, Any]) -> None:
+    status = str(confirmation["status"])
+    reason = str(confirmation["reasonCode"] or "POLICY_DENIED")
+
+    status_map: dict[str, tuple[int, str]] = {
+        "PAYEE_NOT_ALLOWED": (403, "Người nhận không còn hợp lệ trong phiên."),
+        "MERCHANT_UNVERIFIED": (403, "Đối tác chưa được xác minh."),
+        "MANDATE_INVALID": (403, "Ủy quyền giao dịch không hợp lệ."),
+        "EXECUTION_LIMIT": (403, "Giao dịch vượt quá giới hạn thực thi."),
+        "POLICY_DENIED": (403, "Giao dịch bị AgentShield từ chối."),
+        "SNAPSHOT_CHANGED": (409, "Bản nháp hoặc dữ liệu đối tác đã thay đổi."),
+        "BILL_ALREADY_PAID": (409, "Hóa đơn đã được thanh toán trước đó."),
+        "CART_ALREADY_CHECKED_OUT": (409, "Giỏ hàng đã được thanh toán trước đó."),
+        "MANDATE_CONSUMED": (409, "Ủy quyền giao dịch đã được sử dụng."),
+        "MANDATE_EXPIRED": (409, "Ủy quyền xác nhận đã hết hạn 120 giây."),
+        "DRAFT_CANCELLED": (409, "Bản nháp đã bị hủy trước khi ghi sổ."),
+        "CONFIRMATION_CANCELLED": (409, "Yêu cầu xác nhận đã bị hủy."),
+        "OVER_LIMIT": (422, "Số tiền vượt quá hạn mức 5.000.000 đ mỗi lệnh."),
+        "INSUFFICIENT_FUNDS": (422, "Ví mô phỏng không đủ số dư. Không ghi nợ."),
+        "TRANSACTION_ROLLED_BACK": (500, "Giao dịch đã rollback an toàn và không ghi nợ."),
+        "SECURITY_CHECK_UNAVAILABLE": (503, "Kiểm soát an toàn chưa khả dụng, từ chối ghi sổ."),
+    }
+    if status == "EXPIRED":
+        http_status, msg = 409, "Ủy quyền xác nhận đã hết hạn."
+        code = "MANDATE_EXPIRED"
+    elif status == "CANCELLED":
+        http_status, msg = 409, "Yêu cầu xác nhận đã bị hủy."
+        code = "CONFIRMATION_CANCELLED"
+    elif status == "FAILED":
+        http_status, msg = 500, "Giao dịch đã rollback an toàn và không ghi nợ."
+        code = "TRANSACTION_ROLLED_BACK"
+    else:
+        http_status, msg = status_map.get(reason, (403, "Giao dịch bị AgentShield từ chối."))
+        code = reason if reason in status_map else "POLICY_DENIED"
+
+    raise TrustPayError(
+        status_code=http_status,
+        code=code,
+        message=msg,
+        confirmation=confirmation,
+    )
+
+
+async def _load_confirmation_result(
+    db: AsyncSession, req: ConfirmationRequest
+) -> dict[str, Any]:
+    receipt_data: dict[str, Any] | None = None
+    tx_id: UUID | None = None
+    if req.status == "SUCCEEDED":
+        row = (
+            await db.execute(
+                select(Transaction.id, Receipt.display_data)
+                .join(
+                    Receipt,
+                    (Receipt.session_id == Transaction.session_id)
+                    & (Receipt.transaction_id == Transaction.id),
+                )
+                .where(
+                    Transaction.session_id == req.session_id,
+                    Transaction.request_id == req.id,
+                )
+            )
+        ).first()
+        if row is None:
+            raise TrustPayError(
+                status_code=503,
+                code="CONFIRMATION_OUTCOME_UNAVAILABLE",
+                message="Chưa xác minh được biên nhận của giao dịch đã xác nhận.",
+            )
+        tx_id, receipt_data = row[0], row[1]
+
+    return _confirmation_result_dict(
+        operation=req.operation,
+        draft_id=req.draft_id,
+        draft_version=req.draft_version,
+        status=req.status,
+        transaction_id=tx_id,
+        reason_code=req.reason_code,
+        receipt=receipt_data,
+    )
+
+
+async def _verify_pin_with_quota(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    session_id: UUID,
+    draft_id: UUID,
+    demo_pin: str,
+) -> tuple[UUID, str]:
+    # Short Tx: reserve PIN attempt slot inside 15m window before Argon2id outside lock.
+    async with session_factory() as db:
+        async with db.begin():
+            sess = (
+                await db.execute(
+                    select(DemoSession).where(DemoSession.id == session_id).with_for_update()
+                )
+            ).scalar_one_or_none()
+            now = await db_clock(db)
+            if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
+                raise TrustPayError(
+                    status_code=401,
+                    code="AUTH_REQUIRED",
+                    message="Phiên demo không hợp lệ hoặc đã hết hạn.",
+                )
+
+            draft_exists = (
+                await db.execute(
+                    select(TransactionDraft.id).where(
+                        TransactionDraft.session_id == session_id,
+                        TransactionDraft.id == draft_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if draft_exists is None:
+                raise TrustPayError(
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message="Không tìm thấy bản nháp giao dịch trong phiên hiện tại.",
+                )
+
+            usage = (
+                await db.execute(
+                    select(SessionUsage)
+                    .where(SessionUsage.session_id == session_id)
+                    .with_for_update()
+                )
+            ).scalar_one()
+
+            if (
+                usage.pin_window_started_at is None
+                or (now - usage.pin_window_started_at).total_seconds() >= PIN_WINDOW_SECONDS
+            ):
+                usage.pin_window_started_at = now
+                usage.pin_attempt_count = 0
+
+            if usage.pin_attempt_count >= PIN_MAX_ATTEMPTS:
+                elapsed = int((now - usage.pin_window_started_at).total_seconds())
+                retry_after = max(1, PIN_WINDOW_SECONDS - elapsed)
+                raise TrustPayError(
+                    status_code=429,
+                    code="PIN_RATE_LIMITED",
+                    message="Đã vượt quá số lần nhập Demo PIN cho phép (5 lần/15 phút).",
+                    retry_after=retry_after,
+                )
+
+            usage.pin_attempt_count += 1
+            usage.updated_at = now
+            subject_id = sess.subject_id
+            pin_hash = sess.demo_pin_hash
+            corr_id = (
+                await db.execute(
+                    select(TransactionDraft.correlation_id).where(
+                        TransactionDraft.session_id == session_id,
+                        TransactionDraft.id == draft_id,
+                    )
+                )
+            ).scalar_one()
+
+    pin_ok = await asyncio.to_thread(verify_demo_pin, pin_hash, demo_pin)
+    if not pin_ok:
+        async with session_factory() as db:
+            async with db.begin():
+                now_log = await db_clock(db)
+                db.add(
+                    SecurityEvent(
+                        id=uuid4(),
+                        session_id=session_id,
+                        correlation_id=corr_id,
+                        source="AGENT_SHIELD",
+                        action="POLICY_EVALUATED",
+                        decision="BLOCK",
+                        reason_code="DEMO_PIN_INVALID",
+                        policy_version=POLICY_VERSION,
+                        snapshot_hash=None,
+                        transaction_id=None,
+                        safe_metadata={},
+                        created_at=now_log,
+                    )
+                )
+        raise TrustPayError(
+            status_code=403,
+            code="DEMO_PIN_INVALID",
+            message="Mã Demo PIN không đúng. Giao dịch chưa được cấp ủy quyền.",
+        )
+    return subject_id, pin_hash
+
+
+async def _register_t1(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    settings: Settings,
+    session_id: UUID,
+    expected_subject_id: UUID,
+    expected_pin_hash: str,
+    draft_id: UUID,
+    expected_version: int,
+    key_digest: bytes,
+) -> tuple[UUID | None, dict[str, Any] | None]:
+    async with session_factory() as db:
+        async with db.begin():
+            sess = (
+                await db.execute(
+                    select(DemoSession).where(DemoSession.id == session_id).with_for_update()
+                )
+            ).scalar_one_or_none()
+            now = await db_clock(db)
+            if (
+                sess is None
+                or sess.status != "ACTIVE"
+                or sess.expires_at <= now
+                or sess.subject_id != expected_subject_id
+                or sess.demo_pin_hash != expected_pin_hash
+            ):
+                raise TrustPayError(
+                    status_code=401,
+                    code="AUTH_REQUIRED",
+                    message="Phiên demo không hợp lệ hoặc đã đặt lại.",
+                )
+
+            draft = (
+                await db.execute(
+                    select(TransactionDraft)
+                    .where(
+                        TransactionDraft.session_id == session_id,
+                        TransactionDraft.id == draft_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if draft is None:
+                raise TrustPayError(
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message="Không tìm thấy bản nháp giao dịch.",
+                )
+
+            ver_row = (
+                await db.execute(
+                    select(DraftVersion).where(
+                        DraftVersion.session_id == session_id,
+                        DraftVersion.draft_id == draft.id,
+                        DraftVersion.version == expected_version,
+                    )
+                )
+            ).scalar_one_or_none()
+
+            existing = (
+                await db.execute(
+                    select(ConfirmationRequest).where(
+                        ConfirmationRequest.session_id == session_id,
+                        ConfirmationRequest.operation == draft.operation,
+                        ConfirmationRequest.key_digest == key_digest,
+                    )
+                )
+            ).scalar_one_or_none()
+
+            if existing is not None:
+                if ver_row is None:
+                    raise TrustPayError(
+                        status_code=409,
+                        code="IDEMPOTENCY_CONFLICT",
+                        message="Idempotency-Key đã được dùng với thông số bản nháp khác.",
+                    )
+                fp = compute_confirmation_fingerprint(
+                    operation=draft.operation,
+                    draft_id=draft.id,
+                    draft_version=expected_version,
+                    snapshot_hash=ver_row.snapshot_hash,
+                )
+                if existing.fingerprint != fp:
+                    raise TrustPayError(
+                        status_code=409,
+                        code="IDEMPOTENCY_CONFLICT",
+                        message="Idempotency-Key đã được dùng cho phiên bản hoặc bản nháp khác.",
+                    )
+                stored = await _load_confirmation_result(db, existing)
+                return None, stored
+
+            if draft.status == "SUCCEEDED":
+                raise TrustPayError(
+                    status_code=409,
+                    code="DRAFT_ALREADY_SUCCEEDED",
+                    message="Bản nháp này đã hoàn tất giao dịch trước đó.",
+                )
+            if expected_version != draft.current_version or ver_row is None:
+                raise TrustPayError(
+                    status_code=409,
+                    code="SNAPSHOT_CHANGED",
+                    message="Phiên bản bản nháp đã thay đổi, vui lòng xem lại thẻ.",
+                )
+            if draft.status == "CANCELLED":
+                raise TrustPayError(
+                    status_code=409,
+                    code="DRAFT_CANCELLED",
+                    message="Bản nháp đã bị hủy.",
+                )
+            if draft.status == "EXPIRED" or draft.expires_at <= now:
+                raise TrustPayError(
+                    status_code=409,
+                    code="DRAFT_EXPIRED",
+                    message="Bản nháp đã hết hạn 10 phút.",
+                )
+
+            other_pending = (
+                await db.execute(
+                    select(ConfirmationRequest.id).where(
+                        ConfirmationRequest.session_id == session_id,
+                        ConfirmationRequest.draft_id == draft.id,
+                        ConfirmationRequest.status == "PENDING",
+                    )
+                )
+            ).scalar_one_or_none()
+            if other_pending is not None:
+                raise TrustPayError(
+                    status_code=409,
+                    code="DRAFT_CONFIRMATION_PENDING",
+                    message="Bản nháp đang có một yêu cầu xác nhận khác chờ xử lý.",
+                )
+
+            request_id = uuid4()
+            fp = compute_confirmation_fingerprint(
+                operation=draft.operation,
+                draft_id=draft.id,
+                draft_version=expected_version,
+                snapshot_hash=ver_row.snapshot_hash,
+            )
+            db.add(
+                ConfirmationRequest(
+                    session_id=session_id,
+                    id=request_id,
+                    operation=draft.operation,
+                    draft_id=draft.id,
+                    draft_version=expected_version,
+                    key_digest=key_digest,
+                    fingerprint=fp,
+                    status="PENDING",
+                    reason_code=None,
+                    created_at=now,
+                    finalized_at=None,
+                )
+            )
+            await db.flush()
+
+            mandate_id = uuid4()
+            nonce = uuid4()
+            mandate_expires = now + timedelta(seconds=MANDATE_TTL_SECONDS)
+            mac = compute_mandate_mac(
+                signing_key=settings.mandate_hmac_key,
+                key_id=settings.mandate_key_id,
+                payload_schema_version=1,
+                mandate_id=mandate_id,
+                request_id=request_id,
+                subject_id=sess.subject_id,
+                nonce=nonce,
+                issued_at=now,
+                expires_at=mandate_expires,
+                snapshot_hash=ver_row.snapshot_hash,
+                snapshot_data=ver_row.snapshot_data,
+            )
+            db.add(
+                Mandate(
+                    session_id=session_id,
+                    id=mandate_id,
+                    request_id=request_id,
+                    subject_id=sess.subject_id,
+                    nonce=nonce,
+                    key_id=settings.mandate_key_id,
+                    mac=mac,
+                    payload_schema_version=1,
+                    issued_at=now,
+                    expires_at=mandate_expires,
+                    status="ISSUED",
+                    consumed_at=None,
+                )
+            )
+    return request_id, None
+
+
+async def _execute_t2_transfer(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    settings: Settings,
+    session_id: UUID,
+    draft_id: UUID,
+    request_id: UUID,
+) -> dict[str, Any]:
+    async with session_factory() as db:
+        async with db.begin():
+            # §4.1 lock order: session -> draft -> confirmation -> mandate -> contact -> wallets
+            sess = (
+                await db.execute(
+                    select(DemoSession).where(DemoSession.id == session_id).with_for_update()
+                )
+            ).scalar_one_or_none()
+            draft = (
+                await db.execute(
+                    select(TransactionDraft)
+                    .where(
+                        TransactionDraft.session_id == session_id,
+                        TransactionDraft.id == draft_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            req = (
+                await db.execute(
+                    select(ConfirmationRequest)
+                    .where(
+                        ConfirmationRequest.session_id == session_id,
+                        ConfirmationRequest.id == request_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            mandate = (
+                await db.execute(
+                    select(Mandate)
+                    .where(
+                        Mandate.session_id == session_id,
+                        Mandate.request_id == request_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+
+            if sess is None or draft is None or req is None or mandate is None:
+                raise TrustPayError(
+                    status_code=503,
+                    code="CONFIRMATION_OUTCOME_UNAVAILABLE",
+                    message="Không thể tải trạng thái xác nhận từ cơ sở dữ liệu.",
+                )
+
+            if req.status != "PENDING":
+                return await _load_confirmation_result(db, req)
+
+            ver_row = (
+                await db.execute(
+                    select(DraftVersion).where(
+                        DraftVersion.session_id == session_id,
+                        DraftVersion.draft_id == draft.id,
+                        DraftVersion.version == req.draft_version,
+                    )
+                )
+            ).scalar_one()
+
+            contact = (
+                await db.execute(
+                    select(Contact)
+                    .where(
+                        Contact.session_id == session_id,
+                        Contact.id == ver_row.contact_id,
+                    )
+                    .with_for_update(read=True)
+                )
+            ).scalar_one_or_none()
+
+            wallet_ids = sorted([ver_row.source_wallet_id, ver_row.destination_wallet_id])
+            locked_wallets = (
+                await db.execute(
+                    select(Wallet)
+                    .where(
+                        Wallet.session_id == session_id,
+                        Wallet.id.in_(wallet_ids),
+                    )
+                    .order_by(Wallet.id.asc())
+                    .with_for_update()
+                )
+            ).scalars().all()
+            wallet_by_id = {w.id: w for w in locked_wallets}
+            src_wallet = wallet_by_id.get(ver_row.source_wallet_id)
+            dst_wallet = wallet_by_id.get(ver_row.destination_wallet_id)
+            if src_wallet is None or dst_wallet is None:
+                raise _PolicyRejected("PAYEE_NOT_ALLOWED")
+
+            now = await db_clock(db)
+            rebuilt = (
+                build_transfer_snapshot(
+                    session_id=session_id,
+                    draft_id=draft.id,
+                    version=ver_row.version,
+                    source_wallet_id=src_wallet.id,
+                    destination_wallet_id=dst_wallet.id,
+                    contact_id=contact.id,
+                    contact_version=contact.version,
+                    contact_display_name=contact.display_name,
+                    contact_masked_account=contact.masked_account,
+                    amount_vnd=ver_row.amount_vnd,
+                    note=ver_row.note,
+                )
+                if contact is not None
+                else {}
+            )
+
+            decision = evaluate_transfer_policy(
+                now=now,
+                session_status=sess.status,
+                session_expires_at=sess.expires_at,
+                session_subject_id=sess.subject_id,
+                draft_status=draft.status,
+                draft_current_version=draft.current_version,
+                version_number=ver_row.version,
+                version_operation=ver_row.operation,
+                version_amount_vnd=ver_row.amount_vnd,
+                version_fee_vnd=ver_row.fee_vnd,
+                version_total_vnd=ver_row.total_vnd,
+                version_currency=ver_row.currency,
+                version_snapshot_data=ver_row.snapshot_data,
+                version_snapshot_hash=ver_row.snapshot_hash,
+                rebuilt_snapshot=rebuilt,
+                mandate_id=mandate.id,
+                request_id=req.id,
+                mandate_status=mandate.status,
+                mandate_key_id=mandate.key_id,
+                expected_key_id=settings.mandate_key_id,
+                mandate_subject_id=mandate.subject_id,
+                mandate_nonce=mandate.nonce,
+                mandate_issued_at=mandate.issued_at,
+                mandate_expires_at=mandate.expires_at,
+                mandate_mac=mandate.mac,
+                signing_key=settings.mandate_hmac_key,
+                contact_exists=contact is not None,
+                contact_status=contact.status if contact is not None else None,
+                contact_version=contact.version if contact is not None else None,
+                version_contact_version=ver_row.contact_version,
+                contact_target_wallet_id=contact.target_wallet_id if contact is not None else None,
+                source_wallet_id=src_wallet.id,
+                source_wallet_kind=src_wallet.kind,
+                source_wallet_status=src_wallet.status,
+                source_wallet_balance_vnd=src_wallet.balance_vnd,
+                dest_wallet_id=dst_wallet.id,
+                dest_wallet_kind=dst_wallet.kind,
+                dest_wallet_status=dst_wallet.status,
+            )
+
+            if decision.decision != "ALLOW":
+                raise _PolicyRejected(decision.reason_code)
+
+            total = ver_row.total_vnd
+            new_src_bal = src_wallet.balance_vnd - total
+            new_dst_bal = dst_wallet.balance_vnd + total
+            src_wallet.balance_vnd = new_src_bal
+            src_wallet.version += 1
+            dst_wallet.balance_vnd = new_dst_bal
+            dst_wallet.version += 1
+
+            tx_id = uuid4()
+            display = ver_row.snapshot_data["display"]
+            receipt_data: dict[str, Any] = {
+                "transactionId": str(tx_id),
+                "operation": ver_row.operation,
+                "status": "SUCCEEDED",
+                "draftId": str(draft.id),
+                "draftVersion": ver_row.version,
+                "correlationId": str(draft.correlation_id),
+                "committedAt": format_utc_datetime(now),
+                "source": display["source"],
+                "recipient": display["recipient"],
+                "amountVnd": ver_row.amount_vnd,
+                "feeVnd": ver_row.fee_vnd,
+                "totalVnd": total,
+                "currency": ver_row.currency,
+                "note": ver_row.note,
+                "operationDetails": display["operationDetails"],
+            }
+
+            draft.status = "SUCCEEDED"
+            mandate.status = "CONSUMED"
+            mandate.consumed_at = now
+            req.status = "SUCCEEDED"
+            req.reason_code = None
+            req.finalized_at = now
+
+            db.add(
+                Transaction(
+                    session_id=session_id,
+                    id=tx_id,
+                    request_id=req.id,
+                    mandate_id=mandate.id,
+                    draft_id=draft.id,
+                    draft_version=ver_row.version,
+                    correlation_id=draft.correlation_id,
+                    operation=ver_row.operation,
+                    bill_id=None,
+                    cart_id=None,
+                    source_wallet_id=src_wallet.id,
+                    destination_wallet_id=dst_wallet.id,
+                    amount_vnd=ver_row.amount_vnd,
+                    fee_vnd=ver_row.fee_vnd,
+                    total_vnd=total,
+                    currency=ver_row.currency,
+                    committed_at=now,
+                )
+            )
+            await db.flush()
+
+            db.add_all([
+                LedgerEntry(
+                    session_id=session_id,
+                    transaction_id=tx_id,
+                    direction="DEBIT",
+                    wallet_id=src_wallet.id,
+                    amount_vnd=total,
+                    balance_after_vnd=new_src_bal,
+                    created_at=now,
+                ),
+                LedgerEntry(
+                    session_id=session_id,
+                    transaction_id=tx_id,
+                    direction="CREDIT",
+                    wallet_id=dst_wallet.id,
+                    amount_vnd=total,
+                    balance_after_vnd=new_dst_bal,
+                    created_at=now,
+                ),
+                Receipt(
+                    transaction_id=tx_id,
+                    session_id=session_id,
+                    receipt_schema_version=1,
+                    issued_at=now,
+                    display_data=receipt_data,
+                ),
+                SecurityEvent(
+                    id=uuid4(),
+                    session_id=session_id,
+                    correlation_id=draft.correlation_id,
+                    source="AGENT_SHIELD",
+                    action="POLICY_EVALUATED",
+                    decision="ALLOW",
+                    reason_code="ALLOWED",
+                    policy_version=POLICY_VERSION,
+                    snapshot_hash=ver_row.snapshot_hash,
+                    transaction_id=tx_id,
+                    safe_metadata={"operation": ver_row.operation, "draftVersion": ver_row.version},
+                    created_at=now,
+                ),
+                SecurityEvent(
+                    id=uuid4(),
+                    session_id=session_id,
+                    correlation_id=draft.correlation_id,
+                    source="LEDGER",
+                    action="LEDGER_COMMITTED",
+                    decision=None,
+                    reason_code=None,
+                    policy_version=POLICY_VERSION,
+                    snapshot_hash=ver_row.snapshot_hash,
+                    transaction_id=tx_id,
+                    safe_metadata={"totalVnd": total},
+                    created_at=now,
+                ),
+            ])
+
+    return _confirmation_result_dict(
+        operation=ver_row.operation,
+        draft_id=draft.id,
+        draft_version=ver_row.version,
+        status="SUCCEEDED",
+        transaction_id=tx_id,
+        reason_code=None,
+        receipt=receipt_data,
+    )
+
+
+async def _finalize_t3_failure(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    session_id: UUID,
+    draft_id: UUID,
+    request_id: UUID,
+    reason_code: str,
+) -> dict[str, Any]:
+    async with session_factory() as db:
+        async with db.begin():
+            await db.execute(
+                select(DemoSession.id)
+                .where(DemoSession.id == session_id)
+                .with_for_update()
+            )
+            draft = (
+                await db.execute(
+                    select(TransactionDraft)
+                    .where(
+                        TransactionDraft.session_id == session_id,
+                        TransactionDraft.id == draft_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            req = (
+                await db.execute(
+                    select(ConfirmationRequest)
+                    .where(
+                        ConfirmationRequest.session_id == session_id,
+                        ConfirmationRequest.id == request_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            mandate = (
+                await db.execute(
+                    select(Mandate)
+                    .where(
+                        Mandate.session_id == session_id,
+                        Mandate.request_id == request_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+
+            if draft is None or req is None or mandate is None:
+                raise TrustPayError(
+                    status_code=503,
+                    code="CONFIRMATION_OUTCOME_UNAVAILABLE",
+                    message="Không thể chốt kết quả xác nhận.",
+                )
+
+            if req.status != "PENDING":
+                return await _load_confirmation_result(db, req)
+
+            now = await db_clock(db)
+            terminal_status = {
+                "TRANSACTION_ROLLED_BACK": "FAILED",
+                "MANDATE_EXPIRED": "EXPIRED",
+                "DRAFT_CANCELLED": "CANCELLED",
+            }.get(reason_code, "REJECTED")
+
+            mandate.status = "EXPIRED" if terminal_status == "EXPIRED" else "REVOKED"
+            req.status = terminal_status
+            req.reason_code = reason_code
+            req.finalized_at = now
+
+            db.add(
+                SecurityEvent(
+                    id=uuid4(),
+                    session_id=session_id,
+                    correlation_id=draft.correlation_id,
+                    source="AGENT_SHIELD",
+                    action="POLICY_EVALUATED",
+                    decision="BLOCK",
+                    reason_code=reason_code,
+                    policy_version=POLICY_VERSION,
+                    snapshot_hash=None,
+                    transaction_id=None,
+                    safe_metadata={"confirmationStatus": terminal_status},
+                    created_at=now,
+                )
+            )
+            db.add(
+                SecurityEvent(
+                    id=uuid4(),
+                    session_id=session_id,
+                    correlation_id=draft.correlation_id,
+                    source="API",
+                    action="CONFIRMATION_FINALIZED",
+                    decision="BLOCK",
+                    reason_code=reason_code,
+                    policy_version=POLICY_VERSION,
+                    snapshot_hash=None,
+                    transaction_id=None,
+                    safe_metadata={"confirmationStatus": terminal_status},
+                    created_at=now,
+                )
+            )
+
+            return _confirmation_result_dict(
+                operation=req.operation,
+                draft_id=req.draft_id,
+                draft_version=req.draft_version,
+                status=terminal_status,
+                transaction_id=None,
+                reason_code=reason_code,
+                receipt=None,
+            )
+
+
+async def confirm_draft(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    settings: Settings,
+    current_session: AuthenticatedSession,
+    draft_id: UUID,
+    raw_idempotency_key: str | None,
+    expected_version: int,
+    demo_pin: str,
+) -> tuple[int, dict[str, Any]]:
+    if not settings.public_confirm_enabled:
+        raise TrustPayError(
+            status_code=503,
+            code="API_UNAVAILABLE",
+            message="Đường ghi xác nhận giao dịch công khai đang tạm khóa ở giai đoạn kiểm thử.",
+        )
+
+    key_digest = parse_idempotency_key_digest(raw_idempotency_key)
+    subject_id, pin_hash = await _verify_pin_with_quota(
+        session_factory,
+        session_id=current_session.session_id,
+        draft_id=draft_id,
+        demo_pin=demo_pin,
+    )
+
+    try:
+        request_id, replay = await _register_t1(
+            session_factory,
+            settings=settings,
+            session_id=current_session.session_id,
+            expected_subject_id=subject_id,
+            expected_pin_hash=pin_hash,
+            draft_id=draft_id,
+            expected_version=expected_version,
+            key_digest=key_digest,
+        )
+    except SQLAlchemyError:
+        raise TrustPayError(
+            status_code=503,
+            code="CONFIRMATION_OUTCOME_UNAVAILABLE",
+            message="Không thể đăng ký yêu cầu xác nhận.",
+        ) from None
+
+    if request_id is None:
+        assert replay is not None
+        status = replay["status"]
+        if status == "SUCCEEDED":
+            return 200, replay
+        if status == "PENDING":
+            return 202, replay
+        _raise_for_terminal_confirmation(replay)
+
+    assert request_id is not None
+    try:
+        result = await _execute_t2_transfer(
+            session_factory,
+            settings=settings,
+            session_id=current_session.session_id,
+            draft_id=draft_id,
+            request_id=request_id,
+        )
+        if result["status"] == "SUCCEEDED":
+            return 200, result
+        if result["status"] == "PENDING":
+            return 202, result
+        _raise_for_terminal_confirmation(result)
+    except _PolicyRejected as rejected:
+        finalized = await _finalize_t3_failure(
+            session_factory,
+            session_id=current_session.session_id,
+            draft_id=draft_id,
+            request_id=request_id,
+            reason_code=rejected.reason_code,
+        )
+        _raise_for_terminal_confirmation(finalized)
+    except SQLAlchemyError:
+        finalized = await _finalize_t3_failure(
+            session_factory,
+            session_id=current_session.session_id,
+            draft_id=draft_id,
+            request_id=request_id,
+            reason_code="TRANSACTION_ROLLED_BACK",
+        )
+        _raise_for_terminal_confirmation(finalized)
+
+    raise AssertionError("Unreachable")

@@ -46,6 +46,8 @@ class AgentTurnResult:
     outcome: Literal["DRAFT_READY", "NEEDS_CLARIFICATION", "ANSWERED", "DECLINED"]
     answer: str
     draft_id: UUID | None = None
+    draft_version: int | None = None
     reason_code: str | None = None
     contact_options: list[dict[str, str]] = field(default_factory=list)
     updated_pending_state: PendingDialogueState | None = None
+    untrusted_warnings: list[str] = field(default_factory=list)

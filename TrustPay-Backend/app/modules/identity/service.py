@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -14,6 +14,7 @@ from app.modules.identity.security import (
     hash_session_token,
 )
 from app.modules.identity.seed import seed_demo_session
+from app.modules.transaction.models import ConfirmationRequest, Mandate, TransactionDraft
 
 
 def format_utc_datetime(dt: datetime) -> str:
@@ -113,6 +114,32 @@ async def reset_session(
             )
         old_row.status = "REVOKED"
         old_row.revoked_at = now
+
+        await db.execute(
+            update(Mandate)
+            .where(Mandate.session_id == current_session.session_id, Mandate.status == "ISSUED")
+            .values(status="REVOKED")
+        )
+        await db.execute(
+            update(ConfirmationRequest)
+            .where(
+                ConfirmationRequest.session_id == current_session.session_id,
+                ConfirmationRequest.status == "PENDING",
+            )
+            .values(
+                status="CANCELLED",
+                reason_code="CONFIRMATION_CANCELLED",
+                finalized_at=now,
+            )
+        )
+        await db.execute(
+            update(TransactionDraft)
+            .where(
+                TransactionDraft.session_id == current_session.session_id,
+                TransactionDraft.status == "AWAITING_CONFIRMATION",
+            )
+            .values(status="CANCELLED")
+        )
 
         db.add(
             DemoSession(

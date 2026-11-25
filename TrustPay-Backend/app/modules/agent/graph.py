@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from typing import Any, cast
+
+from app.modules.agent.nodes import (
+    TurnInput,
+    TurnState,
+    make_blocked_untrusted_node,
+    make_extract_intent_node,
+    make_fast_contact_node,
+    make_merge_and_route_node,
+    make_propose_draft_node,
+    make_query_lookup_node,
+    make_sanitize_node,
+    make_transfer_lookup_node,
+    route_after_fast_contact,
+    route_after_lookup,
+    route_after_merge,
+    route_after_sanitize,
+)
+from app.modules.agent.ports import LLMProviderPort
+from app.modules.agentshield.ports import AuthenticatedContext, ToolGatewayPort
+from langgraph.graph import END, START, StateGraph
+
+
+def build_agent_graph(llm: LLMProviderPort, gateway: ToolGatewayPort) -> Any:
+    """Compile Hybrid Guarded LangGraph (Doc 12 §12.2)."""
+    graph = StateGraph(
+        TurnState,
+        input_schema=TurnInput,
+        context_schema=AuthenticatedContext,
+    )
+    graph.add_node("sanitize", cast(Any, make_sanitize_node()))
+    graph.add_node("blocked_untrusted", cast(Any, make_blocked_untrusted_node()))
+    graph.add_node("fast_contact", cast(Any, make_fast_contact_node(gateway)))
+    graph.add_node("extract_intent", cast(Any, make_extract_intent_node(llm)))
+    graph.add_node("merge_and_route", cast(Any, make_merge_and_route_node()))
+    graph.add_node("transfer_lookup", cast(Any, make_transfer_lookup_node(gateway)))
+    graph.add_node("query_lookup", cast(Any, make_query_lookup_node(gateway)))
+    graph.add_node("propose_draft", cast(Any, make_propose_draft_node(gateway)))
+
+    graph.add_edge(START, "sanitize")
+    graph.add_conditional_edges(
+        "sanitize",
+        route_after_sanitize,
+        {
+            "blocked_untrusted": "blocked_untrusted",
+            "fast_contact": "fast_contact",
+            "extract_intent": "extract_intent",
+        },
+    )
+    graph.add_edge("blocked_untrusted", END)
+    graph.add_conditional_edges(
+        "fast_contact",
+        route_after_fast_contact,
+        {"propose_draft": "propose_draft", "finish": END},
+    )
+    graph.add_edge("extract_intent", "merge_and_route")
+    graph.add_conditional_edges(
+        "merge_and_route",
+        route_after_merge,
+        {
+            "transfer_lookup": "transfer_lookup",
+            "query_lookup": "query_lookup",
+            "finish": END,
+        },
+    )
+    graph.add_conditional_edges(
+        "transfer_lookup",
+        route_after_lookup,
+        {"propose_draft": "propose_draft", "finish": END},
+    )
+    graph.add_edge("propose_draft", END)
+    graph.add_edge("query_lookup", END)
+    return graph.compile()
