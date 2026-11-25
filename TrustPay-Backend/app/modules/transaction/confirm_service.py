@@ -18,19 +18,23 @@ from app.modules.agentshield.mandate import (
     format_utc_datetime,
     parse_idempotency_key_digest,
 )
-from app.modules.agentshield.policy import evaluate_transfer_policy
+from app.modules.agentshield.policy import evaluate_policy, evaluate_transfer_policy
 from app.modules.audit.models import SecurityEvent
 from app.modules.identity.models import DemoSession, SessionUsage
 from app.modules.identity.security import AuthenticatedSession, verify_demo_pin
 from app.modules.ledger.models import LedgerEntry
-from app.modules.registry.models import Contact
+from app.modules.registry.models import Bill, Cart, CartItem, CatalogItem, Contact, Merchant
 from app.modules.shared.constants import (
     MANDATE_TTL_SECONDS,
     PIN_MAX_ATTEMPTS,
     PIN_WINDOW_SECONDS,
     POLICY_VERSION,
 )
-from app.modules.transaction.draft_service import build_transfer_snapshot
+from app.modules.transaction.draft_service import (
+    build_bill_snapshot,
+    build_cinema_snapshot,
+    build_transfer_snapshot,
+)
 from app.modules.transaction.models import (
     ConfirmationRequest,
     DraftVersion,
@@ -556,16 +560,110 @@ async def _execute_t2_transfer(
                 )
             ).scalar_one()
 
-            contact = (
-                await db.execute(
-                    select(Contact)
-                    .where(
-                        Contact.session_id == session_id,
-                        Contact.id == ver_row.contact_id,
+            contact: Contact | None = None
+            bill: Bill | None = None
+            merchant: Merchant | None = None
+            cart: Cart | None = None
+            cart_items_match_catalog = False
+            rebuilt: dict[str, Any] = {}
+
+            if ver_row.operation == "TRANSFER":
+                contact = (
+                    await db.execute(
+                        select(Contact)
+                        .where(
+                            Contact.session_id == session_id,
+                            Contact.id == ver_row.contact_id,
+                        )
+                        .with_for_update(read=True)
                     )
-                    .with_for_update(read=True)
+                ).scalar_one_or_none()
+            elif ver_row.operation == "PAY_BILL":
+                bill = (
+                    await db.execute(
+                        select(Bill)
+                        .where(
+                            Bill.session_id == session_id,
+                            Bill.id == ver_row.bill_id,
+                        )
+                        .with_for_update()
+                    )
+                ).scalar_one_or_none()
+                merchant = (
+                    await db.execute(
+                        select(Merchant)
+                        .where(
+                            Merchant.session_id == session_id,
+                            Merchant.id == ver_row.merchant_id,
+                        )
+                        .with_for_update(read=True)
+                    )
+                ).scalar_one_or_none()
+            elif ver_row.operation == "CINEMA_CHECKOUT":
+                merchant = (
+                    await db.execute(
+                        select(Merchant)
+                        .where(
+                            Merchant.session_id == session_id,
+                            Merchant.id == ver_row.merchant_id,
+                        )
+                        .with_for_update(read=True)
+                    )
+                ).scalar_one_or_none()
+                cart = (
+                    await db.execute(
+                        select(Cart)
+                        .where(
+                            Cart.session_id == session_id,
+                            Cart.id == ver_row.cart_id,
+                        )
+                        .with_for_update()
+                    )
+                ).scalar_one_or_none()
+                snap_cat_ids_raw = list(
+                    (ver_row.snapshot_data.get("catalogVersions") or {}).keys()
                 )
-            ).scalar_one_or_none()
+                cart_rows = (
+                    (
+                        await db.execute(
+                            select(CartItem)
+                            .where(
+                                CartItem.session_id == session_id,
+                                CartItem.cart_id == ver_row.cart_id,
+                            )
+                            .order_by(CartItem.catalog_item_id.asc())
+                        )
+                    )
+                    .scalars()
+                    .all()
+                    if ver_row.cart_id is not None
+                    else []
+                )
+                lock_cat_ids = sorted(
+                    {ci.catalog_item_id for ci in cart_rows}
+                    | {UUID(s) for s in snap_cat_ids_raw}
+                )
+                catalog_rows = (
+                    (
+                        await db.execute(
+                            select(CatalogItem)
+                            .where(
+                                CatalogItem.session_id == session_id,
+                                CatalogItem.merchant_id == ver_row.merchant_id,
+                                CatalogItem.id.in_(lock_cat_ids),
+                            )
+                            .order_by(CatalogItem.id.asc())
+                            .with_for_update(read=True)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                    if lock_cat_ids and ver_row.merchant_id is not None
+                    else []
+                )
+                catalog_by_id = {c.id: c for c in catalog_rows}
+            else:
+                raise _PolicyRejected("POLICY_DENIED")
 
             wallet_ids = sorted([ver_row.source_wallet_id, ver_row.destination_wallet_id])
             locked_wallets = (
@@ -587,69 +685,239 @@ async def _execute_t2_transfer(
 
             # Re-read server clock AFTER acquiring all row locks (Doc 04 §4.1).
             now = await clock.db_clock(db)
-            rebuilt = (
-                build_transfer_snapshot(
-                    session_id=session_id,
-                    draft_id=draft.id,
-                    version=ver_row.version,
-                    source_wallet_id=src_wallet.id,
-                    destination_wallet_id=dst_wallet.id,
-                    contact_id=contact.id,
-                    contact_version=contact.version,
-                    contact_display_name=contact.display_name,
-                    contact_masked_account=contact.masked_account,
-                    amount_vnd=ver_row.amount_vnd,
-                    note=ver_row.note,
-                )
-                if contact is not None
-                else {}
-            )
 
-            try:
-                decision = evaluate_transfer_policy(
-                    now=now,
-                    session_status=sess.status,
-                    session_expires_at=sess.expires_at,
-                    session_subject_id=sess.subject_id,
-                    draft_status=draft.status,
-                    draft_current_version=draft.current_version,
-                    version_number=ver_row.version,
-                    version_operation=ver_row.operation,
-                    version_amount_vnd=ver_row.amount_vnd,
-                    version_fee_vnd=ver_row.fee_vnd,
-                    version_total_vnd=ver_row.total_vnd,
-                    version_currency=ver_row.currency,
-                    version_snapshot_data=ver_row.snapshot_data,
-                    version_snapshot_hash=ver_row.snapshot_hash,
-                    rebuilt_snapshot=rebuilt,
-                    mandate_id=mandate.id,
-                    request_id=req.id,
-                    mandate_status=mandate.status,
-                    mandate_key_id=mandate.key_id,
-                    expected_key_id=settings.mandate_key_id,
-                    mandate_subject_id=mandate.subject_id,
-                    mandate_nonce=mandate.nonce,
-                    mandate_issued_at=mandate.issued_at,
-                    mandate_expires_at=mandate.expires_at,
-                    mandate_mac=mandate.mac,
-                    signing_key=settings.mandate_hmac_key,
-                    contact_exists=contact is not None,
-                    contact_status=contact.status if contact is not None else None,
-                    contact_version=contact.version if contact is not None else None,
-                    version_contact_version=ver_row.contact_version,
-                    contact_target_wallet_id=(
-                        contact.target_wallet_id if contact is not None else None
-                    ),
-                    source_wallet_id=src_wallet.id,
-                    source_wallet_kind=src_wallet.kind,
-                    source_wallet_status=src_wallet.status,
-                    source_wallet_balance_vnd=src_wallet.balance_vnd,
-                    dest_wallet_id=dst_wallet.id,
-                    dest_wallet_kind=dst_wallet.kind,
-                    dest_wallet_status=dst_wallet.status,
+            if ver_row.operation == "TRANSFER":
+                rebuilt = (
+                    build_transfer_snapshot(
+                        session_id=session_id,
+                        draft_id=draft.id,
+                        version=ver_row.version,
+                        source_wallet_id=src_wallet.id,
+                        destination_wallet_id=dst_wallet.id,
+                        contact_id=contact.id,
+                        contact_version=contact.version,
+                        contact_display_name=contact.display_name,
+                        contact_masked_account=contact.masked_account,
+                        amount_vnd=ver_row.amount_vnd,
+                        note=ver_row.note,
+                    )
+                    if contact is not None
+                    else {}
                 )
-            except Exception:
-                raise _PolicyRejected("SECURITY_CHECK_UNAVAILABLE") from None
+                try:
+                    decision = evaluate_transfer_policy(
+                        now=now,
+                        session_status=sess.status,
+                        session_expires_at=sess.expires_at,
+                        session_subject_id=sess.subject_id,
+                        draft_status=draft.status,
+                        draft_current_version=draft.current_version,
+                        version_number=ver_row.version,
+                        version_operation=ver_row.operation,
+                        version_amount_vnd=ver_row.amount_vnd,
+                        version_fee_vnd=ver_row.fee_vnd,
+                        version_total_vnd=ver_row.total_vnd,
+                        version_currency=ver_row.currency,
+                        version_snapshot_data=ver_row.snapshot_data,
+                        version_snapshot_hash=ver_row.snapshot_hash,
+                        rebuilt_snapshot=rebuilt,
+                        mandate_id=mandate.id,
+                        request_id=req.id,
+                        mandate_status=mandate.status,
+                        mandate_key_id=mandate.key_id,
+                        expected_key_id=settings.mandate_key_id,
+                        mandate_subject_id=mandate.subject_id,
+                        mandate_nonce=mandate.nonce,
+                        mandate_issued_at=mandate.issued_at,
+                        mandate_expires_at=mandate.expires_at,
+                        mandate_mac=mandate.mac,
+                        signing_key=settings.mandate_hmac_key,
+                        contact_exists=contact is not None,
+                        contact_status=contact.status if contact is not None else None,
+                        contact_version=contact.version if contact is not None else None,
+                        version_contact_version=ver_row.contact_version,
+                        contact_target_wallet_id=(
+                            contact.target_wallet_id if contact is not None else None
+                        ),
+                        source_wallet_id=src_wallet.id,
+                        source_wallet_kind=src_wallet.kind,
+                        source_wallet_status=src_wallet.status,
+                        source_wallet_balance_vnd=src_wallet.balance_vnd,
+                        dest_wallet_id=dst_wallet.id,
+                        dest_wallet_kind=dst_wallet.kind,
+                        dest_wallet_status=dst_wallet.status,
+                    )
+                except Exception:
+                    raise _PolicyRejected("SECURITY_CHECK_UNAVAILABLE") from None
+
+            elif ver_row.operation == "PAY_BILL":
+                rebuilt = (
+                    build_bill_snapshot(
+                        session_id=session_id,
+                        draft_id=draft.id,
+                        version=ver_row.version,
+                        source_wallet_id=src_wallet.id,
+                        destination_wallet_id=dst_wallet.id,
+                        bill_id=bill.id,
+                        bill_version=int(bill.version),
+                        period_key=bill.period_key,
+                        merchant_id=merchant.id,
+                        merchant_version=int(merchant.version),
+                        merchant_display_name=merchant.display_name,
+                        amount_vnd=int(bill.amount_vnd),
+                        note=ver_row.note,
+                    )
+                    if bill is not None and merchant is not None
+                    else {}
+                )
+                try:
+                    decision = evaluate_policy(
+                        now=now,
+                        session_status=sess.status,
+                        session_expires_at=sess.expires_at,
+                        session_subject_id=sess.subject_id,
+                        draft_status=draft.status,
+                        draft_current_version=draft.current_version,
+                        version_number=ver_row.version,
+                        version_operation=ver_row.operation,
+                        version_amount_vnd=ver_row.amount_vnd,
+                        version_fee_vnd=ver_row.fee_vnd,
+                        version_total_vnd=ver_row.total_vnd,
+                        version_currency=ver_row.currency,
+                        version_snapshot_data=ver_row.snapshot_data,
+                        version_snapshot_hash=ver_row.snapshot_hash,
+                        rebuilt_snapshot=rebuilt,
+                        mandate_id=mandate.id,
+                        request_id=req.id,
+                        mandate_status=mandate.status,
+                        mandate_key_id=mandate.key_id,
+                        expected_key_id=settings.mandate_key_id,
+                        mandate_subject_id=mandate.subject_id,
+                        mandate_nonce=mandate.nonce,
+                        mandate_issued_at=mandate.issued_at,
+                        mandate_expires_at=mandate.expires_at,
+                        mandate_mac=mandate.mac,
+                        signing_key=settings.mandate_hmac_key,
+                        source_wallet_id=src_wallet.id,
+                        source_wallet_kind=src_wallet.kind,
+                        source_wallet_status=src_wallet.status,
+                        source_wallet_balance_vnd=src_wallet.balance_vnd,
+                        dest_wallet_id=dst_wallet.id,
+                        dest_wallet_kind=dst_wallet.kind,
+                        dest_wallet_status=dst_wallet.status,
+                        merchant_exists=merchant is not None,
+                        merchant_status=merchant.status if merchant is not None else None,
+                        merchant_verified=merchant.verified if merchant is not None else None,
+                        merchant_version=int(merchant.version) if merchant is not None else None,
+                        merchant_settlement_wallet_id=(
+                            merchant.settlement_wallet_id if merchant is not None else None
+                        ),
+                        bill_exists=bill is not None,
+                        bill_status=bill.status if bill is not None else None,
+                        bill_version=int(bill.version) if bill is not None else None,
+                        bill_amount_vnd=int(bill.amount_vnd) if bill is not None else None,
+                    )
+                except Exception:
+                    raise _PolicyRejected("SECURITY_CHECK_UNAVAILABLE") from None
+
+            else:  # CINEMA_CHECKOUT
+                if merchant is not None and cart is not None and cart_rows:
+                    lines: list[dict[str, Any]] = []
+                    cat_versions: dict[str, int] = {}
+                    computed_total = 0
+                    all_ok = True
+                    for ci in cart_rows:
+                        cat = catalog_by_id.get(ci.catalog_item_id)
+                        if (
+                            cat is None
+                            or cat.status != "ACTIVE"
+                            or int(cat.unit_price_vnd) != int(ci.quoted_unit_price_vnd)
+                            or int(cat.version) != int(ci.catalog_version)
+                            or ci.quantity < 1
+                            or ci.quantity > 10
+                        ):
+                            all_ok = False
+                            break
+                        unit_price = int(cat.unit_price_vnd)
+                        line_total = unit_price * int(ci.quantity)
+                        computed_total += line_total
+                        lines.append({
+                            "itemId": str(cat.id),
+                            "displayName": cat.display_name,
+                            "quantity": int(ci.quantity),
+                            "unitPriceVnd": unit_price,
+                            "lineTotalVnd": line_total,
+                        })
+                        cat_versions[str(cat.id)] = int(cat.version)
+
+                    if all_ok and computed_total == int(cart.total_vnd):
+                        cart_items_match_catalog = True
+                        rebuilt = build_cinema_snapshot(
+                            session_id=session_id,
+                            draft_id=draft.id,
+                            version=ver_row.version,
+                            source_wallet_id=src_wallet.id,
+                            destination_wallet_id=dst_wallet.id,
+                            cart_id=cart.id,
+                            cart_version=int(cart.version),
+                            merchant_id=merchant.id,
+                            merchant_version=int(merchant.version),
+                            merchant_display_name=merchant.display_name,
+                            items=lines,
+                            catalog_versions=cat_versions,
+                            total_vnd=computed_total,
+                            note=ver_row.note,
+                        )
+
+                try:
+                    decision = evaluate_policy(
+                        now=now,
+                        session_status=sess.status,
+                        session_expires_at=sess.expires_at,
+                        session_subject_id=sess.subject_id,
+                        draft_status=draft.status,
+                        draft_current_version=draft.current_version,
+                        version_number=ver_row.version,
+                        version_operation=ver_row.operation,
+                        version_amount_vnd=ver_row.amount_vnd,
+                        version_fee_vnd=ver_row.fee_vnd,
+                        version_total_vnd=ver_row.total_vnd,
+                        version_currency=ver_row.currency,
+                        version_snapshot_data=ver_row.snapshot_data,
+                        version_snapshot_hash=ver_row.snapshot_hash,
+                        rebuilt_snapshot=rebuilt,
+                        mandate_id=mandate.id,
+                        request_id=req.id,
+                        mandate_status=mandate.status,
+                        mandate_key_id=mandate.key_id,
+                        expected_key_id=settings.mandate_key_id,
+                        mandate_subject_id=mandate.subject_id,
+                        mandate_nonce=mandate.nonce,
+                        mandate_issued_at=mandate.issued_at,
+                        mandate_expires_at=mandate.expires_at,
+                        mandate_mac=mandate.mac,
+                        signing_key=settings.mandate_hmac_key,
+                        source_wallet_id=src_wallet.id,
+                        source_wallet_kind=src_wallet.kind,
+                        source_wallet_status=src_wallet.status,
+                        source_wallet_balance_vnd=src_wallet.balance_vnd,
+                        dest_wallet_id=dst_wallet.id,
+                        dest_wallet_kind=dst_wallet.kind,
+                        dest_wallet_status=dst_wallet.status,
+                        merchant_exists=merchant is not None,
+                        merchant_status=merchant.status if merchant is not None else None,
+                        merchant_verified=merchant.verified if merchant is not None else None,
+                        merchant_version=int(merchant.version) if merchant is not None else None,
+                        merchant_settlement_wallet_id=(
+                            merchant.settlement_wallet_id if merchant is not None else None
+                        ),
+                        cart_exists=cart is not None,
+                        cart_status=cart.status if cart is not None else None,
+                        cart_version=int(cart.version) if cart is not None else None,
+                        cart_items_match_catalog=cart_items_match_catalog,
+                    )
+                except Exception:
+                    raise _PolicyRejected("SECURITY_CHECK_UNAVAILABLE") from None
 
             if decision.decision == "REVIEW" or decision.decision not in ("ALLOW", "BLOCK"):
                 raise _PolicyRejected("SECURITY_CHECK_UNAVAILABLE")
@@ -665,6 +933,17 @@ async def _execute_t2_transfer(
             src_wallet.version += 1
             dst_wallet.balance_vnd = new_dst_bal
             dst_wallet.version += 1
+
+            if ver_row.operation == "PAY_BILL":
+                assert bill is not None
+                bill.status = "PAID"
+                bill.paid_at = now
+                bill.version += 1
+            elif ver_row.operation == "CINEMA_CHECKOUT":
+                assert cart is not None
+                cart.status = "CHECKED_OUT"
+                cart.version += 1
+                cart.updated_at = now
 
             tx_id = uuid4()
             display = ver_row.snapshot_data["display"]
@@ -703,8 +982,8 @@ async def _execute_t2_transfer(
                     draft_version=ver_row.version,
                     correlation_id=draft.correlation_id,
                     operation=ver_row.operation,
-                    bill_id=None,
-                    cart_id=None,
+                    bill_id=ver_row.bill_id,
+                    cart_id=ver_row.cart_id,
                     source_wallet_id=src_wallet.id,
                     destination_wallet_id=dst_wallet.id,
                     amount_vnd=ver_row.amount_vnd,

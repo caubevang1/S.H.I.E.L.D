@@ -1,6 +1,8 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -12,7 +14,12 @@ from app.core.config import Settings, get_settings
 from app.core.database import build_async_engine, build_session_factory
 from app.core.errors import TrustPayError
 from app.core.middleware import TrustPaySecurityMiddleware, build_error_json
+from app.modules.agent.providers.gemini import GeminiAsyncAdapter
+from app.modules.agent.providers.mock import MockLLMAdapter
 from app.modules.identity.security import SlidingWindowRateLimiter
+from app.modules.speech.providers.azure_tts import AzureTTSAdapter
+from app.modules.speech.providers.gemini_stt import GeminiSTTAdapter
+from app.modules.speech.providers.mock import MockSTTAdapter, MockTTSAdapter
 
 
 def create_app(
@@ -25,15 +32,68 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = build_async_engine(resolved_settings, use_null_pool=use_null_pool)
+        provider_semaphore = asyncio.Semaphore(max(1, resolved_settings.provider_concurrency_limit))
+        provider_http_client = httpx.AsyncClient(
+            limits=httpx.Limits(max_connections=10, max_keepalive_connections=4),
+        )
         app.state.engine = engine
         app.state.session_factory = build_session_factory(engine)
         app.state.session_rate_limiter = SlidingWindowRateLimiter(
             max_requests=resolved_settings.session_rate_limit_max,
             window_seconds=resolved_settings.session_rate_limit_window_seconds,
         )
+        app.state.tts_rate_limiter = SlidingWindowRateLimiter(
+            max_requests=resolved_settings.tts_rate_limit_max,
+            window_seconds=60,
+        )
+        app.state.provider_semaphore = provider_semaphore
+        app.state.provider_http_client = provider_http_client
+
+        if resolved_settings.provider_mode.lower() == "live":
+            llm_thinking = (
+                resolved_settings.gemini_thinking_level
+                or resolved_settings.gemini_llm_thinking_level
+            )
+            stt_thinking = (
+                resolved_settings.gemini_thinking_level
+                or resolved_settings.gemini_stt_thinking_level
+            )
+            if getattr(app.state, "llm_adapter", None) is None:
+                app.state.llm_adapter = GeminiAsyncAdapter(
+                    model_id=resolved_settings.gemini_llm_model,
+                    api_key=resolved_settings.gemini_api_key,
+                    thinking_level=llm_thinking,
+                    client=provider_http_client,
+                    semaphore=provider_semaphore,
+                )
+            if getattr(app.state, "stt_adapter", None) is None:
+                app.state.stt_adapter = GeminiSTTAdapter(
+                    model_id=resolved_settings.gemini_stt_model,
+                    api_key=resolved_settings.gemini_api_key,
+                    thinking_level=stt_thinking,
+                    client=provider_http_client,
+                    semaphore=provider_semaphore,
+                )
+            if getattr(app.state, "tts_adapter", None) is None:
+                app.state.tts_adapter = AzureTTSAdapter(
+                    api_key=resolved_settings.azure_speech_key,
+                    region=resolved_settings.azure_speech_region,
+                    voice_id=resolved_settings.azure_tts_voice,
+                    client=provider_http_client,
+                    semaphore=provider_semaphore,
+                )
+        else:
+            if getattr(app.state, "llm_adapter", None) is None:
+                app.state.llm_adapter = MockLLMAdapter()
+            if getattr(app.state, "stt_adapter", None) is None:
+                app.state.stt_adapter = MockSTTAdapter()
+            if getattr(app.state, "tts_adapter", None) is None:
+                app.state.tts_adapter = MockTTSAdapter()
+
         try:
             yield
         finally:
+            await provider_http_client.aclose()
             await engine.dispose()
 
     docs_url = "/docs" if resolved_settings.expose_openapi else None

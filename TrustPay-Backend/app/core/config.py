@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
@@ -19,7 +20,11 @@ SECRET_FILE_MAP: dict[str, str] = {
     "database_url": "runtime_db_dsn",
     "mandate_hmac_key": "mandate_hmac_key",
     "demo_pin": "demo_pin",
+    "gemini_api_key": "gemini_api_key",
+    "azure_speech_key": "azure_speech_key",
 }
+_GEMINI_MODEL_RE = re.compile(r"^gemini-[a-z0-9][a-z0-9.-]{0,79}$")
+_AZURE_REGION_RE = re.compile(r"^[a-z0-9]{2,32}$")
 
 
 class TrustPaySecretFilesSource(PydanticBaseSettingsSource):
@@ -96,9 +101,83 @@ class Settings(BaseSettings):
     mandate_hmac_key: str = Field(default=DEFAULT_DEV_MANDATE_HMAC_KEY)
     expose_openapi: bool = Field(default=False)
     enable_internal_readyz: bool = Field(default=False)
-    expected_alembic_revision: str = Field(default="0002_m2_protected_transfer")
+    expected_alembic_revision: str = Field(default="0003_m4_cart_items_grants")
     public_confirm_enabled: bool = Field(default=True)
     provider_mode: str = Field(default="mock")
+    gemini_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "gemini_api_key", "TRUSTPAY_GEMINI_API_KEY", "GEMINI_API_KEY"
+        ),
+    )
+    gemini_llm_model: str = Field(
+        default="gemini-3.5-flash-lite",
+        validation_alias=AliasChoices(
+            "gemini_llm_model", "TRUSTPAY_GEMINI_LLM_MODEL", "GEMINI_LLM_MODEL"
+        ),
+    )
+    gemini_stt_model: str = Field(
+        default="gemini-4-hydrogen",
+        validation_alias=AliasChoices(
+            "gemini_stt_model", "TRUSTPAY_GEMINI_STT_MODEL", "GEMINI_STT_MODEL"
+        ),
+    )
+    gemini_thinking_level: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "gemini_thinking_level", "TRUSTPAY_GEMINI_THINKING_LEVEL", "GEMINI_THINKING_LEVEL"
+        ),
+    )
+    gemini_llm_thinking_level: str = Field(
+        default="minimal",
+        validation_alias=AliasChoices(
+            "gemini_llm_thinking_level",
+            "TRUSTPAY_GEMINI_LLM_THINKING_LEVEL",
+            "GEMINI_LLM_THINKING_LEVEL",
+        ),
+    )
+    gemini_stt_thinking_level: str = Field(
+        default="0",
+        validation_alias=AliasChoices(
+            "gemini_stt_thinking_level",
+            "TRUSTPAY_GEMINI_STT_THINKING_LEVEL",
+            "GEMINI_STT_THINKING_LEVEL",
+        ),
+    )
+    azure_speech_key: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "azure_speech_key", "TRUSTPAY_AZURE_SPEECH_KEY", "AZURE_SPEECH_KEY"
+        ),
+    )
+    azure_speech_region: str = Field(
+        default="japaneast",
+        validation_alias=AliasChoices(
+            "azure_speech_region", "TRUSTPAY_AZURE_SPEECH_REGION", "AZURE_SPEECH_REGION"
+        ),
+    )
+    azure_tts_voice: str = Field(
+        default="vi-VN-HoaiMyNeural",
+        validation_alias=AliasChoices(
+            "azure_tts_voice", "TRUSTPAY_AZURE_TTS_VOICE", "AZURE_TTS_VOICE"
+        ),
+    )
+    tts_rate_limit_max: int = Field(
+        default=6,
+        validation_alias=AliasChoices(
+            "tts_rate_limit_max", "TRUSTPAY_TTS_RATE_LIMIT_MAX", "TTS_RATE_LIMIT_MAX"
+        ),
+    )
+    provider_concurrency_limit: int = Field(
+        default=2,
+        validation_alias=AliasChoices(
+            "provider_concurrency_limit",
+            "TRUSTPAY_PROVIDER_CONCURRENCY_LIMIT",
+            "PROVIDER_CONCURRENCY_LIMIT",
+        ),
+    )
+    stt_timeout_seconds: float = Field(default=12.0)
+    tts_timeout_seconds: float = Field(default=10.0)
     session_rate_limit_max: int = Field(default=10)
     session_rate_limit_window_seconds: int = Field(default=600)
     db_pool_size: int = Field(default=5)
@@ -137,6 +216,17 @@ class Settings(BaseSettings):
                 )
             if not self.database_url.strip():
                 raise ValueError("Demo environment requires a non-empty database_url.")
+        if self.provider_mode.lower() == "live":
+            if not self.gemini_api_key.strip():
+                raise ValueError("Live provider mode requires non-empty gemini_api_key.")
+            if not self.azure_speech_key.strip():
+                raise ValueError("Live provider mode requires non-empty azure_speech_key.")
+            if not _GEMINI_MODEL_RE.fullmatch(self.gemini_llm_model):
+                raise ValueError("Live provider mode requires a valid gemini_llm_model.")
+            if not _GEMINI_MODEL_RE.fullmatch(self.gemini_stt_model):
+                raise ValueError("Live provider mode requires a valid gemini_stt_model.")
+            if not _AZURE_REGION_RE.fullmatch(self.azure_speech_region):
+                raise ValueError("Live provider mode requires a valid azure_speech_region.")
         return self
 
     @property

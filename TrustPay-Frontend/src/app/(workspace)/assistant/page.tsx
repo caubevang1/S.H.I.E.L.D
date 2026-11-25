@@ -77,6 +77,17 @@ const SUGGESTED_PROMPTS = [
   "Đặt 2 vé xem phim dưới 400 nghìn",
 ];
 
+const VOICE_STATUS_LABELS: Record<VoiceUiState, string> = {
+  IDLE: "Sẵn sàng nhập chữ hoặc nói",
+  REQUESTING_PERMISSION: "Đang xin quyền micro...",
+  RECORDING: "Đang ghi âm (nhấn Dừng hoặc Esc)",
+  TRANSCRIBING: "Đang chuyển giọng nói thành chữ...",
+  TRANSCRIPT_REVIEW: "Kiểm tra lại transcript trước khi Gửi",
+  THINKING: "Trợ lý đang xử lý...",
+  SPEAKING: "Đang phát giọng tổng hợp",
+  ERROR: "Chế độ nhập chữ dự phòng đang sẵn sàng",
+};
+
 function sleepWithSignal(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) {
     return Promise.reject(new DOMException("Aborted", "AbortError"));
@@ -107,8 +118,11 @@ function AssistantWorkspaceInner() {
   const [voiceState, setVoiceState] = useState<VoiceUiState>("IDLE");
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [autoReadEnabled, setAutoReadEnabled] = useState(false);
+  const [sttQuotaExhausted, setSttQuotaExhausted] = useState(false);
   const voiceRevisionRef = useRef(0);
   const sttAbortRef = useRef<AbortController | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -120,6 +134,9 @@ function AssistantWorkspaceInner() {
   const [editOpen, setEditOpen] = useState(false);
   const [editContactId, setEditContactId] = useState("");
   const [editAmount, setEditAmount] = useState("");
+  const [editCartItems, setEditCartItems] = useState<
+    Array<{ itemId: string; displayName: string; unitPriceVnd: number; quantity: number }>
+  >([]);
   const [editNote, setEditNote] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [draftActionError, setDraftActionError] = useState<string | null>(null);
@@ -156,6 +173,7 @@ function AssistantWorkspaceInner() {
     return () => {
       abortRecoveryPolling();
       sttAbortRef.current?.abort();
+      ttsAbortRef.current?.abort();
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
       if (ttsAudioRef.current) {
         ttsAudioRef.current.pause();
@@ -165,6 +183,34 @@ function AssistantWorkspaceInner() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      voiceState !== "RECORDING" &&
+      voiceState !== "TRANSCRIBING" &&
+      voiceState !== "TRANSCRIPT_REVIEW"
+    ) {
+      return;
+    }
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        voiceRevisionRef.current += 1;
+        sttAbortRef.current?.abort();
+        sttAbortRef.current = null;
+        if (mediaRecorderRef.current?.state === "recording") {
+          mediaRecorderRef.current.stop();
+        }
+        mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        setComposerText("");
+        setVoiceState("IDLE");
+        setVoiceError(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [voiceState]);
 
   useEffect(() => {
     if (voiceState !== "RECORDING") {
@@ -183,6 +229,8 @@ function AssistantWorkspaceInner() {
   }, [voiceState]);
 
   function stopTtsPlayback() {
+    ttsAbortRef.current?.abort();
+    ttsAbortRef.current = null;
     if (ttsAudioRef.current) {
       ttsAudioRef.current.pause();
       ttsAudioRef.current = null;
@@ -192,9 +240,7 @@ function AssistantWorkspaceInner() {
       ttsBlobUrlRef.current = null;
     }
     setSpeakingResponseId(null);
-    if (voiceState === "SPEAKING") {
-      setVoiceState("IDLE");
-    }
+    setVoiceState((prev) => (prev === "SPEAKING" ? "IDLE" : prev));
   }
 
   function bumpVoiceRevisionAndAbort() {
@@ -266,7 +312,6 @@ function AssistantWorkspaceInner() {
         },
       ]);
       setComposerText("");
-      setVoiceState("IDLE");
       if (res.outcome === "DRAFT_READY" && res.draftId) {
         abortRecoveryPolling();
         setActiveDraftId(res.draftId);
@@ -277,6 +322,11 @@ function AssistantWorkspaceInner() {
         void queryClient.invalidateQueries({ queryKey: ["draft", res.draftId] });
       }
       void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+      if (autoReadEnabled) {
+        void handlePlayTts(res.responseId);
+      } else {
+        setVoiceState("IDLE");
+      }
     },
     onError: (err) => {
       // Keep composerText so user can retry manually; never auto-retry.
@@ -297,6 +347,9 @@ function AssistantWorkspaceInner() {
   }
 
   async function handleStartRecording() {
+    if (sttQuotaExhausted) {
+      return;
+    }
     stopTtsPlayback();
     bumpVoiceRevisionAndAbort();
     setVoiceError(null);
@@ -360,8 +413,14 @@ function AssistantWorkspaceInner() {
           setComposerText(stt.transcript);
           setVoiceState("TRANSCRIPT_REVIEW");
         } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            return;
+          }
           if (capturedRevision !== voiceRevisionRef.current) {
             return;
+          }
+          if (err instanceof TrustPayApiError && err.code === "STT_QUOTA_EXHAUSTED") {
+            setSttQuotaExhausted(true);
           }
           setVoiceState("ERROR");
           setVoiceError(
@@ -380,11 +439,16 @@ function AssistantWorkspaceInner() {
   }
 
   function handleStopRecording() {
-    mediaRecorderRef.current?.stop();
+    if (mediaRecorderRef.current?.state === "recording") {
+      mediaRecorderRef.current.stop();
+    }
   }
 
   function handleCancelVoice() {
     bumpVoiceRevisionAndAbort();
+    if (mediaRecorderRef.current?.state === "recording") {
+      mediaRecorderRef.current.stop();
+    }
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
     mediaStreamRef.current = null;
     setComposerText("");
@@ -398,10 +462,17 @@ function AssistantWorkspaceInner() {
       return;
     }
     stopTtsPlayback();
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
+    const capturedRevision = voiceRevisionRef.current;
     try {
       setVoiceState("SPEAKING");
       setSpeakingResponseId(responseId);
-      const mp3Blob = await trustPayClient.synthesizeSpeech(responseId);
+      setVoiceError(null);
+      const mp3Blob = await trustPayClient.synthesizeSpeech(responseId, controller.signal);
+      if (controller.signal.aborted || capturedRevision !== voiceRevisionRef.current) {
+        return;
+      }
       const url = URL.createObjectURL(mp3Blob);
       ttsBlobUrlRef.current = url;
       const audio = new Audio(url);
@@ -410,6 +481,9 @@ function AssistantWorkspaceInner() {
       audio.onerror = () => stopTtsPlayback();
       await audio.play();
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
       stopTtsPlayback();
       setVoiceError(
         err instanceof Error ? err.message : "Không phát được giọng đọc tổng hợp. Hãy xem văn bản."
@@ -423,16 +497,30 @@ function AssistantWorkspaceInner() {
       if (!draft) {
         throw new Error("Không có bản nháp");
       }
+      if (draft.operation === "CINEMA_CHECKOUT") {
+        return trustPayClient.patchDraft(draft.draftId, {
+          expectedVersion: draft.version,
+          note: editNote.trim(),
+          cartItems: editCartItems.map((item) => ({
+            itemId: item.itemId,
+            quantity: item.quantity,
+          })),
+        });
+      }
+      if (draft.operation === "PAY_BILL") {
+        return trustPayClient.patchDraft(draft.draftId, {
+          expectedVersion: draft.version,
+          note: editNote.trim(),
+        });
+      }
       const parsedAmount = editAmount.trim() ? Number.parseInt(editAmount.trim(), 10) : undefined;
       const nextContactId =
-        draft.operation === "TRANSFER" && editContactId && editContactId !== draft.recipient.id
-          ? editContactId
-          : undefined;
+        editContactId && editContactId !== draft.recipient.id ? editContactId : undefined;
       return trustPayClient.patchDraft(draft.draftId, {
         expectedVersion: draft.version,
         note: editNote.trim(),
         contactId: nextContactId,
-        amountVnd: draft.operation === "TRANSFER" ? parsedAmount : undefined,
+        amountVnd: parsedAmount,
       });
     },
     onMutate: () => {
@@ -725,10 +813,24 @@ function AssistantWorkspaceInner() {
               <div>
                 <CardTitle className="text-lg">Trợ lý giao dịch TrustPay</CardTitle>
                 <CardDescription>
-                  Dữ liệu chat/voice mô phỏng được gửi tới máy chủ AI để phân tích và không lưu audio thô. Không đọc PIN hoặc thông tin thật.
+                  Demo audio &amp; Giọng đọc tổng hợp AI (TTS) gửi tới máy chủ để phân tích và không lưu audio thô. Không đọc PIN hoặc thông tin thật.
                 </CardDescription>
               </div>
-              <Badge variant="outline">Push-to-talk</Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={autoReadEnabled ? "default" : "outline"}
+                  data-testid="tts-autoread-toggle"
+                  aria-pressed={autoReadEnabled}
+                  className="h-8 text-xs"
+                  onClick={() => setAutoReadEnabled((prev) => !prev)}
+                >
+                  <Volume2 className="size-3.5 mr-1" />
+                  {autoReadEnabled ? "Tự đọc: Bật" : "Tự động đọc phản hồi (tắt mặc định)"}
+                </Button>
+                <Badge variant="outline">Push-to-talk</Badge>
+              </div>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -800,7 +902,8 @@ function AssistantWorkspaceInner() {
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 gap-1"
+                          data-testid="tts-play-btn"
+                          className="h-8 px-2 gap-1"
                           onClick={() => handlePlayTts(msg.responseId!)}
                         >
                           {speakingResponseId === msg.responseId ? (
@@ -822,16 +925,43 @@ function AssistantWorkspaceInner() {
               )}
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span data-testid="voice-live-status" aria-live="polite">
+                Trạng thái: {VOICE_STATUS_LABELS[voiceState]}
+              </span>
+              {sttQuotaExhausted && (
+                <span className="font-medium text-amber-800 dark:text-amber-300">
+                  Đã hết 10 lượt micro — tiếp tục nhập chữ
+                </span>
+              )}
+            </div>
+
             {voiceError && (
-              <div role="alert" className="rounded-lg border border-amber-400/60 bg-amber-50 p-2.5 text-xs text-amber-950">
+              <div
+                role="alert"
+                data-testid="voice-error-banner"
+                className="rounded-lg border border-amber-400/60 bg-amber-50 p-2.5 text-xs text-amber-950"
+              >
                 {voiceError}
               </div>
             )}
 
-            {voiceState === "TRANSCRIPT_REVIEW" && (
+            {(voiceState === "RECORDING" ||
+              voiceState === "TRANSCRIBING" ||
+              voiceState === "TRANSCRIPT_REVIEW") && (
               <div className="flex items-center justify-between rounded-lg border border-accent/50 bg-accent/10 px-3 py-2 text-xs">
-                <span>Kiểm tra lại transcript trước khi bấm Gửi (không tự động gửi).</span>
-                <Button type="button" size="sm" variant="ghost" onClick={handleCancelVoice}>
+                <span>
+                  {voiceState === "TRANSCRIPT_REVIEW"
+                    ? "Kiểm tra lại transcript trước khi bấm Gửi (không tự động gửi)."
+                    : "Đang xử lý giọng nói — nhấn Bỏ hoặc Esc để hủy."}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  data-testid="voice-cancel-btn"
+                  onClick={handleCancelVoice}
+                >
                   <X className="size-3.5 mr-1" /> Bỏ
                 </Button>
               </div>
@@ -843,7 +973,8 @@ function AssistantWorkspaceInner() {
                   <Button
                     type="button"
                     variant="destructive"
-                    className="min-h-11 shrink-0 gap-1.5"
+                    data-testid="voice-stop-btn"
+                    className="min-h-11 min-w-11 shrink-0 gap-1.5"
                     onClick={handleStopRecording}
                   >
                     <MicOff className="size-4" />
@@ -853,16 +984,25 @@ function AssistantWorkspaceInner() {
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-11 shrink-0 gap-1.5"
-                    disabled={voiceState === "TRANSCRIBING" || sendTurnMutation.isPending}
+                    data-testid="voice-record-btn"
+                    className="min-h-11 min-w-11 shrink-0 gap-1.5"
+                    disabled={
+                      sttQuotaExhausted || voiceState === "TRANSCRIBING" || sendTurnMutation.isPending
+                    }
                     onClick={handleStartRecording}
                   >
                     {voiceState === "TRANSCRIBING" ? (
-                      <Loader2 className="size-4 animate-spin" />
+                      <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                     ) : (
                       <Mic className="size-4 text-accent" />
                     )}
-                    <span>{voiceState === "TRANSCRIBING" ? "Đang chép..." : "Nói"}</span>
+                    <span>
+                      {sttQuotaExhausted
+                        ? "Hết micro"
+                        : voiceState === "TRANSCRIBING"
+                          ? "Đang chép..."
+                          : "Nói"}
+                    </span>
                   </Button>
                 )}
 
@@ -885,7 +1025,7 @@ function AssistantWorkspaceInner() {
                   disabled={!composerText.trim() || sendTurnMutation.isPending}
                 >
                   {sendTurnMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" />
+                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                   ) : (
                     <Send className="size-4" />
                   )}
@@ -1000,15 +1140,53 @@ function AssistantWorkspaceInner() {
                     <span className="font-medium">{activeDraft.source.displayName}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Người nhận</span>
+                    <span className="text-muted-foreground">
+                      {activeDraft.recipient.type === "MERCHANT" ? "Đơn vị thụ hưởng" : "Người nhận"}
+                    </span>
                     <span className="font-medium">
                       {activeDraft.recipient.displayName}{" "}
                       {activeDraft.recipient.maskedAccount ?? ""}
                     </span>
                   </div>
+                  {activeDraft.operation === "PAY_BILL" &&
+                    "periodKey" in activeDraft.operationDetails && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Kỳ hóa đơn</span>
+                        <span data-testid="draft-period-key" className="font-mono font-medium">
+                          {activeDraft.operationDetails.periodKey}
+                        </span>
+                      </div>
+                    )}
+                  {activeDraft.operation === "CINEMA_CHECKOUT" &&
+                    "items" in activeDraft.operationDetails &&
+                    activeDraft.operationDetails.items.length > 0 && (
+                      <div
+                        data-testid="draft-cart-items"
+                        className="rounded-md border border-border/70 bg-background/70 p-2 space-y-1 text-xs"
+                      >
+                        <p className="font-medium text-muted-foreground">Chi tiết vé &amp; combo</p>
+                        {activeDraft.operationDetails.items.map((item) => (
+                          <div key={item.itemId} className="flex justify-between gap-2">
+                            <span>
+                              {item.displayName} × {item.quantity} ({formatVnd(item.unitPriceVnd)})
+                            </span>
+                            <span className="font-medium tabular-nums">
+                              {formatVnd(item.lineTotalVnd)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Số tiền</span>
-                    <span className="text-lg font-bold tabular-nums text-primary">
+                    <span className="text-muted-foreground">
+                      {activeDraft.operation === "PAY_BILL"
+                        ? "Số tiền (Cố định theo hóa đơn)"
+                        : "Tổng số tiền"}
+                    </span>
+                    <span
+                      data-testid="draft-total-vnd"
+                      className="text-lg font-bold tabular-nums text-primary"
+                    >
                       {formatVnd(activeDraft.totalVnd)}
                     </span>
                   </div>
@@ -1042,6 +1220,17 @@ function AssistantWorkspaceInner() {
                       onClick={() => {
                         setEditContactId(activeDraft.recipient.id);
                         setEditAmount(String(activeDraft.amountVnd));
+                        setEditCartItems(
+                          activeDraft.operation === "CINEMA_CHECKOUT" &&
+                            "items" in activeDraft.operationDetails
+                            ? activeDraft.operationDetails.items.map((item) => ({
+                                itemId: item.itemId,
+                                displayName: item.displayName,
+                                unitPriceVnd: item.unitPriceVnd,
+                                quantity: item.quantity,
+                              }))
+                            : []
+                        );
                         setEditNote(activeDraft.note);
                         setEditError(null);
                         setEditOpen(true);
@@ -1125,6 +1314,50 @@ function AssistantWorkspaceInner() {
                   />
                 </div>
               </>
+            )}
+            {activeDraft?.operation === "PAY_BILL" && (
+              <p className="rounded-md bg-muted/40 p-2.5 text-xs text-muted-foreground">
+                Số tiền hóa đơn điện được khóa theo máy chủ; bạn chỉ có thể chỉnh sửa ghi chú.
+              </p>
+            )}
+            {activeDraft?.operation === "CINEMA_CHECKOUT" && (
+              <div className="space-y-2.5">
+                <p className="text-xs text-muted-foreground">
+                  Đơn giá do máy chủ tính lại; chỉnh số lượng (1–10):
+                </p>
+                {editCartItems.map((item, idx) => (
+                  <div
+                    key={item.itemId}
+                    className="flex items-center justify-between gap-3 rounded-md border border-border p-2.5 text-xs"
+                  >
+                    <div>
+                      <p className="font-medium">{item.displayName}</p>
+                      <p className="text-muted-foreground">
+                        {formatVnd(item.unitPriceVnd)} / món
+                      </p>
+                    </div>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={10}
+                      data-testid={`edit-cart-qty-${idx}`}
+                      value={item.quantity}
+                      onChange={(e) => {
+                        const nextQty = Math.max(
+                          1,
+                          Math.min(10, Number.parseInt(e.target.value || "1", 10) || 1)
+                        );
+                        setEditCartItems((prev) =>
+                          prev.map((row, rowIdx) =>
+                            rowIdx === idx ? { ...row, quantity: nextQty } : row
+                          )
+                        );
+                      }}
+                      className="h-9 w-20 text-right tabular-nums"
+                    />
+                  </div>
+                ))}
+              </div>
             )}
             <div>
               <label htmlFor="edit-note-input" className="text-xs font-medium">

@@ -103,9 +103,49 @@ def test_m2_defaults_and_public_confirm_gate_env(
     monkeypatch.delenv("TRUSTPAY_EXPECTED_ALEMBIC_REVISION", raising=False)
 
     default_settings = Settings(secrets_dir=str(tmp_path))
-    assert default_settings.expected_alembic_revision == "0002_m2_protected_transfer"
+    assert default_settings.expected_alembic_revision == "0003_m4_cart_items_grants"
     assert default_settings.public_confirm_enabled is True
 
     monkeypatch.setenv("TRUSTPAY_PUBLIC_CONFIRM_ENABLED", "false")
     gated_settings = Settings(secrets_dir=str(tmp_path))
     assert gated_settings.public_confirm_enabled is False
+
+
+def test_m4_live_provider_secrets_and_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TRUSTPAY_GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("TRUSTPAY_AZURE_SPEECH_KEY", raising=False)
+    monkeypatch.delenv("AZURE_SPEECH_KEY", raising=False)
+
+    with pytest.raises(ValidationError):
+        Settings(environment="local", provider_mode="live", secrets_dir=str(tmp_path))
+
+    (tmp_path / "gemini_api_key").write_text("gem-test-key\n", encoding="utf-8")
+    (tmp_path / "azure_speech_key").write_text("az-test-key\n", encoding="utf-8")
+    live_settings = Settings(
+        environment="local",
+        provider_mode="live",
+        secrets_dir=str(tmp_path),
+    )
+    assert live_settings.gemini_api_key == "gem-test-key"
+    assert live_settings.azure_speech_key == "az-test-key"
+    assert live_settings.gemini_llm_model == "gemini-3.5-flash-lite"
+    assert live_settings.gemini_llm_thinking_level == "minimal"
+    assert live_settings.gemini_stt_model == "gemini-4-hydrogen"
+    assert live_settings.gemini_stt_thinking_level == "0"
+    assert live_settings.tts_rate_limit_max == 6
+    assert live_settings.provider_concurrency_limit == 2
+
+    monkeypatch.setenv("GEMINI_STT_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GEMINI_STT_THINKING_LEVEL", "minimal")
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "OFF")
+    overridden = Settings(
+        environment="local",
+        provider_mode="live",
+        secrets_dir=str(tmp_path),
+    )
+    assert overridden.gemini_stt_model == "gemini-3.5-flash-lite"
+    assert overridden.gemini_stt_thinking_level == "minimal"
+    assert overridden.gemini_thinking_level == "OFF"

@@ -147,7 +147,7 @@ def test_tool_gateway_has_no_confirm_policy_mandate_or_ledger_write_imports() ->
 
 def test_public_app_route_inventory_has_no_bypass_or_arena_routes() -> None:
     """Enforce VT-12 / Doc 07: app routes exactly match contract with zero internal/Arena bypass."""
-    expected_m3_routes = {
+    expected_m4_routes = {
         ("GET", "/healthz"),
         ("GET", "/readyz"),
         ("POST", "/api/v1/demo/sessions"),
@@ -156,6 +156,8 @@ def test_public_app_route_inventory_has_no_bypass_or_arena_routes() -> None:
         ("GET", "/api/v1/contacts"),
         ("POST", "/api/v1/conversations"),
         ("POST", "/api/v1/conversations/{conversation_id}/messages"),
+        ("POST", "/api/v1/voice/transcriptions"),
+        ("POST", "/api/v1/voice/speech"),
         ("GET", "/api/v1/drafts/{draft_id}"),
         ("PATCH", "/api/v1/drafts/{draft_id}"),
         ("POST", "/api/v1/drafts/{draft_id}/cancel"),
@@ -185,7 +187,7 @@ def test_public_app_route_inventory_has_no_bypass_or_arena_routes() -> None:
             if method.lower() in {"get", "post", "patch", "put", "delete"}:
                 routes.add((method.upper(), path))
 
-    assert routes == expected_m3_routes
+    assert routes == expected_m4_routes
     for _, path in routes:
         lower = path.lower()
         for banned in ("arena", "shield", "reconcil", "admin", "debug", "override", "docs"):

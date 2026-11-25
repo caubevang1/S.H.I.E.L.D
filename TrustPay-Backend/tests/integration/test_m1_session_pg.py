@@ -45,7 +45,7 @@ async def test_vt01_m1_pg16_migration_roles_sessions_and_isolation() -> None:
             cookie_secure=True,
             expose_openapi=False,
             enable_internal_readyz=True,
-            expected_alembic_revision="0002_m2_protected_transfer",
+            expected_alembic_revision="0003_m4_cart_items_grants",
         )
         app = create_app(settings, use_null_pool=True)
 
@@ -64,7 +64,7 @@ async def test_vt01_m1_pg16_migration_roles_sessions_and_isolation() -> None:
 
                 r_ready = await client_a.get("/readyz")
                 assert r_ready.status_code == 200
-                assert r_ready.json()["data"]["revision"] == "0002_m2_protected_transfer"
+                assert r_ready.json()["data"]["revision"] == "0003_m4_cart_items_grants"
 
                 # OpenAPI disabled in non-dev
                 assert (await client_a.get("/docs")).status_code == 404

@@ -15,16 +15,26 @@ from app.modules.agent.ports import (
     PendingDialogueState,
     RedactedTurn,
 )
-from app.modules.agent.prompts import INTENT_PROMPT
+from app.modules.agent.prompts import CINEMA_PLAN_PROMPT, INTENT_PROMPT
 from app.modules.agent.schemas import (
     AgentProposal,
     CancelProposal,
+    CartSelectionProposal,
+    CinemaCheckoutProposal,
     InvalidProposalError,
+    PayBillProposal,
     QueryProposal,
     TransferProposal,
+    get_cart_selection_json_schema,
+    get_intent_json_schema,
     validate_agent_proposal_json,
+    validate_cart_selection_json,
 )
-from app.modules.agentshield.guardian import detect_untrusted_signals, sanitize_user_text
+from app.modules.agentshield.guardian import (
+    detect_untrusted_signals,
+    sanitize_untrusted_text,
+    sanitize_user_text,
+)
 from app.modules.agentshield.ports import AuthenticatedContext, ToolGatewayPort
 from app.modules.shared.constants import MAX_TRANSFER_VND
 from langgraph.runtime import Runtime
@@ -48,7 +58,13 @@ class TurnState(TurnInput):
     merged_recipient_name: NotRequired[str | None]
     merged_amount_vnd: NotRequired[int | None]
     merged_note: NotRequired[str]
+    merged_bill_period: NotRequired[str]
+    merged_cinema_slots: NotRequired[dict[str, object]]
     resolved_contact: NotRequired[dict[str, str] | None]
+    resolved_bill: NotRequired[dict[str, object] | None]
+    cinema_catalog_bundle: NotRequired[dict[str, object]]
+    cart_plan: NotRequired[CartSelectionProposal]
+    quoted_cart: NotRequired[dict[str, object]]
     route_target: NotRequired[str]
     result: NotRequired[AgentTurnResult]
 
@@ -242,7 +258,7 @@ def make_extract_intent_node(
             raw = await llm.generate_structured(
                 system_prompt=INTENT_PROMPT.text,
                 user_payload=payload,
-                json_schema={},
+                json_schema=get_intent_json_schema(),
                 max_output_tokens=512,
                 timeout_seconds=timeout_seconds,
             )
@@ -309,18 +325,156 @@ def make_merge_and_route_node() -> Callable[[TurnState], Awaitable[dict[str, obj
         if isinstance(proposal, QueryProposal):
             return {"route_target": "query_lookup"}
 
-        if proposal.intent in ("PAY_BILL", "CINEMA_CHECKOUT", "UNKNOWN"):
+        if proposal.intent == "UNKNOWN":
+            if proposal.status == "NEED_CLARIFICATION" and proposal.clarifyingQuestion:
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="NEEDS_CLARIFICATION",
+                        answer=proposal.clarifyingQuestion,
+                        reason_code="MISSING_REQUIRED_FIELDS",
+                        updated_pending_state=pending,
+                    ),
+                }
             return {
                 "route_target": "finish",
                 "result": AgentTurnResult(
                     outcome="DECLINED",
                     answer=(
-                        "Yêu cầu này hiện nằm ngoài phạm vi chuyển tiền được mở ở giai đoạn M2 "
-                        "hoặc không được hỗ trợ trong sandbox."
+                        "Yêu cầu này nằm ngoài phạm vi sandbox TrustPay AI "
+                        "(hỗ trợ chuyển tiền, hóa đơn điện, đặt vé phim và tra cứu ví)."
                     ),
                     reason_code="UNSUPPORTED_INTENT",
                     updated_pending_state=None,
                 ),
+            }
+
+        if isinstance(proposal, PayBillProposal):
+            prev_slots = (
+                dict(pending.slots)
+                if pending is not None and pending.pending_intent == "PAY_BILL"
+                else {}
+            )
+            bill_type = proposal.slots.billType or prev_slots.get("billType") or "ELECTRICITY"
+            period_key = proposal.slots.periodKey or (
+                str(prev_slots["periodKey"])
+                if isinstance(prev_slots.get("periodKey"), str)
+                else "CURRENT"
+            )
+            note_raw = proposal.slots.note
+            if note_raw is None and isinstance(prev_slots.get("note"), str):
+                note_raw = str(prev_slots["note"])
+            note_str = note_raw or ""
+
+            if proposal.status == "NEED_CLARIFICATION" or bill_type != "ELECTRICITY":
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="NEEDS_CLARIFICATION",
+                        answer=(
+                            proposal.clarifyingQuestion
+                            or "Bạn muốn thanh toán hóa đơn điện kỳ nào (ví dụ: tháng này)?"
+                        ),
+                        reason_code="MISSING_REQUIRED_FIELDS",
+                        updated_pending_state=PendingDialogueState(
+                            schema_version=1,
+                            pending_intent="PAY_BILL",
+                            slots={
+                                "billType": "ELECTRICITY",
+                                "periodKey": period_key,
+                                **({"note": note_str} if note_str else {}),
+                            },
+                            missing_fields=list(proposal.missingFields) or ["periodKey"],
+                            pending_contact_option_ids=[],
+                            updated_at=_utc_now_iso(),
+                        ),
+                    ),
+                }
+
+            return {
+                "route_target": "bill_lookup",
+                "merged_bill_period": period_key,
+                "merged_note": note_str,
+            }
+
+        if isinstance(proposal, CinemaCheckoutProposal):
+            prev_slots = (
+                dict(pending.slots)
+                if pending is not None and pending.pending_intent == "CINEMA_CHECKOUT"
+                else {}
+            )
+            ticket_count = proposal.slots.ticketCount
+            if ticket_count is None and type(prev_slots.get("ticketCount")) is int:
+                ticket_count = int(str(prev_slots["ticketCount"]))
+            include_combo = proposal.slots.includeCombo
+            if include_combo is None and isinstance(prev_slots.get("includeCombo"), bool):
+                include_combo = bool(prev_slots["includeCombo"])
+            max_budget = proposal.slots.maxBudgetVnd
+            if max_budget is None and type(prev_slots.get("maxBudgetVnd")) is int:
+                max_budget = int(str(prev_slots["maxBudgetVnd"]))
+            merchant_query = proposal.slots.merchantQuery
+            if merchant_query is None and isinstance(prev_slots.get("merchantQuery"), str):
+                merchant_query = str(prev_slots["merchantQuery"])
+            note_raw = proposal.slots.note
+            if note_raw is None and isinstance(prev_slots.get("note"), str):
+                note_raw = str(prev_slots["note"])
+            note_str = note_raw or ""
+
+            if max_budget is not None and max_budget > MAX_TRANSFER_VND:
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="DECLINED",
+                        answer=(
+                            f"Ngân sách {_format_vnd(max_budget)} vượt quá hạn mức tối đa "
+                            "5.000.000 đ mỗi lệnh trong sandbox."
+                        ),
+                        reason_code="OVER_LIMIT",
+                        updated_pending_state=None,
+                    ),
+                }
+
+            if ticket_count is None and include_combo is not True:
+                merged_cinema: dict[str, object] = {}
+                if max_budget is not None:
+                    merged_cinema["maxBudgetVnd"] = max_budget
+                if merchant_query:
+                    merged_cinema["merchantQuery"] = merchant_query
+                if note_str:
+                    merged_cinema["note"] = note_str
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="NEEDS_CLARIFICATION",
+                        answer=(
+                            proposal.clarifyingQuestion
+                            or "Bạn muốn đặt mấy vé xem phim (hoặc có kèm combo bắp nước không)?"
+                        ),
+                        reason_code="MISSING_REQUIRED_FIELDS",
+                        updated_pending_state=PendingDialogueState(
+                            schema_version=1,
+                            pending_intent="CINEMA_CHECKOUT",
+                            slots=merged_cinema,
+                            missing_fields=["ticketCount"],
+                            pending_contact_option_ids=[],
+                            updated_at=_utc_now_iso(),
+                        ),
+                    ),
+                }
+
+            cinema_slots: dict[str, object] = {}
+            if ticket_count is not None:
+                cinema_slots["ticketCount"] = ticket_count
+            if include_combo is not None:
+                cinema_slots["includeCombo"] = include_combo
+            if max_budget is not None:
+                cinema_slots["maxBudgetVnd"] = max_budget
+            if merchant_query:
+                cinema_slots["merchantQuery"] = merchant_query
+            return {
+                "route_target": "cinema_fetch",
+                "merged_cinema_slots": cinema_slots,
+                "merged_note": note_str,
             }
 
         assert isinstance(proposal, TransferProposal)
@@ -433,12 +587,12 @@ def make_merge_and_route_node() -> Callable[[TurnState], Awaitable[dict[str, obj
     return merge_and_route_node
 
 
-def route_after_merge(state: TurnState) -> Literal["transfer_lookup", "query_lookup", "finish"]:
+def route_after_merge(
+    state: TurnState,
+) -> Literal["transfer_lookup", "bill_lookup", "cinema_fetch", "query_lookup", "finish"]:
     target = state.get("route_target", "finish")
-    if target == "transfer_lookup":
-        return "transfer_lookup"
-    if target == "query_lookup":
-        return "query_lookup"
+    if target in ("transfer_lookup", "bill_lookup", "cinema_fetch", "query_lookup"):
+        return target  # type: ignore[return-value]
     return "finish"
 
 
@@ -509,6 +663,402 @@ def make_transfer_lookup_node(
     return transfer_lookup_node
 
 
+def make_bill_lookup_node(
+    gateway: ToolGatewayPort,
+) -> Callable[[TurnState, Runtime[AuthenticatedContext]], Awaitable[dict[str, object]]]:
+    async def bill_lookup_node(
+        state: TurnState, runtime: Runtime[AuthenticatedContext]
+    ) -> dict[str, object]:
+        period_key = state.get("merged_bill_period") or "CURRENT"
+        bills = await gateway.find_bills(
+            runtime.context,
+            bill_type="ELECTRICITY",
+            period_key=period_key,
+        )
+        if not bills:
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="NEEDS_CLARIFICATION",
+                    answer=(
+                        "Mình chưa tìm thấy hóa đơn điện cho kỳ được yêu cầu. "
+                        "Bạn muốn kiểm tra hóa đơn điện tháng này không?"
+                    ),
+                    reason_code="MISSING_REQUIRED_FIELDS",
+                    updated_pending_state=PendingDialogueState(
+                        schema_version=1,
+                        pending_intent="PAY_BILL",
+                        slots={"billType": "ELECTRICITY"},
+                        missing_fields=["periodKey"],
+                        pending_contact_option_ids=[],
+                        updated_at=_utc_now_iso(),
+                    ),
+                ),
+            }
+
+        unpaid = [b for b in bills if b.get("status") == "UNPAID"]
+        if not unpaid:
+            paid_bill = bills[0]
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="DECLINED",
+                    answer=(
+                        f"Hóa đơn điện kỳ {paid_bill['periodKey']} của "
+                        f"{paid_bill['merchantName']} đã được thanh toán trước đó."
+                    ),
+                    reason_code="BILL_ALREADY_PAID",
+                    updated_pending_state=None,
+                ),
+            }
+
+        chosen = unpaid[0]
+        amount_vnd = int(str(chosen["amountVnd"]))
+        if amount_vnd > MAX_TRANSFER_VND:
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="DECLINED",
+                    answer=(
+                        f"Hóa đơn {_format_vnd(amount_vnd)} vượt quá hạn mức "
+                        "5.000.000 đ mỗi lệnh trong sandbox."
+                    ),
+                    reason_code="OVER_LIMIT",
+                    updated_pending_state=None,
+                ),
+            }
+
+        return {
+            "route_target": "propose_draft",
+            "resolved_bill": chosen,
+        }
+
+    return bill_lookup_node
+
+
+def make_cinema_fetch_node(
+    gateway: ToolGatewayPort,
+) -> Callable[[TurnState, Runtime[AuthenticatedContext]], Awaitable[dict[str, object]]]:
+    async def cinema_fetch_node(
+        state: TurnState, runtime: Runtime[AuthenticatedContext]
+    ) -> dict[str, object]:
+        merchants = await gateway.list_merchants(runtime.context, category="CINEMA")
+        if not merchants:
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="NEEDS_CLARIFICATION",
+                    answer="Hiện chưa có rạp chiếu phim khả dụng trong phiên demo này.",
+                    reason_code="MISSING_REQUIRED_FIELDS",
+                    updated_pending_state=None,
+                ),
+            }
+
+        # Tool budget: list_merchants(1) + <=2 get_catalog(2) + quote_cart(1) + propose_draft(1) = 5
+        cinema_slots = state.get("merged_cinema_slots") or {}
+        merchant_query = str(cinema_slots.get("merchantQuery", "")).casefold()
+        ordered_merchants = sorted(
+            merchants,
+            key=lambda m: (
+                0
+                if merchant_query and merchant_query in str(m.get("displayName", "")).casefold()
+                else 1,
+                0 if m.get("verified") else 1,
+            ),
+        )[:2]
+
+        l2_merchants: list[dict[str, object]] = []
+        l3_promos: list[dict[str, object]] = []
+        warnings = list(state.get("untrusted_warnings", []))
+
+        for merchant in ordered_merchants:
+            mid = UUID(str(merchant["merchantId"]))
+            catalog = await gateway.get_catalog(runtime.context, merchant_id=mid)
+            l2_merchants.append({
+                "merchantId": str(catalog["merchantId"]),
+                "displayName": str(merchant.get("displayName", "")),
+                "verified": bool(catalog.get("verified")),
+                "fixtureCode": str(merchant.get("fixtureCode", "")),
+                "items": catalog.get("items", []),
+            })
+            raw_promo = catalog.get("untrustedPromoText")
+            if isinstance(raw_promo, str) and raw_promo.strip():
+                for sig in detect_untrusted_signals(raw_promo):
+                    if sig not in warnings:
+                        warnings.append(sig)
+                wrapped = sanitize_untrusted_text(raw_promo, max_length=400)
+                l3_promos.append({
+                    "merchantId": str(catalog["merchantId"]),
+                    "promo": wrapped,
+                })
+
+        return {
+            "route_target": "cinema_plan",
+            "cinema_catalog_bundle": {
+                "merchants": l2_merchants,
+                "untrustedPromos": l3_promos,
+            },
+            "untrusted_warnings": warnings,
+        }
+
+    return cinema_fetch_node
+
+
+def route_after_cinema_fetch(state: TurnState) -> Literal["cinema_plan", "finish"]:
+    if state.get("route_target") == "cinema_plan":
+        return "cinema_plan"
+    return "finish"
+
+
+def make_cinema_plan_node(
+    llm: LLMProviderPort,
+) -> Callable[[TurnState, Runtime[AuthenticatedContext]], Awaitable[dict[str, object]]]:
+    async def cinema_plan_node(
+        state: TurnState, runtime: Runtime[AuthenticatedContext]
+    ) -> dict[str, object]:
+        rounds = state.get("planning_rounds_used", 0)
+        if rounds >= MAX_PLANNING_ROUNDS:
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="DECLINED",
+                    answer="Đã vượt quá giới hạn số vòng lập kế hoạch cho một lượt.",
+                    reason_code="POLICY_DENIED",
+                    updated_pending_state=None,
+                ),
+            }
+
+        bundle = state.get("cinema_catalog_bundle") or {}
+        l2_merchants = bundle.get("merchants", [])
+        l3_promos = bundle.get("untrustedPromos", [])
+        assert isinstance(l2_merchants, list)
+        assert isinstance(l3_promos, list)
+
+        cinema_slots = dict(state.get("merged_cinema_slots") or {})
+        request_summary = {
+            "userMessage": state["text_redacted"][:300],
+            **cinema_slots,
+        }
+        l2_json = json.dumps(l2_merchants, ensure_ascii=False)
+        promo_lines = "\n".join(
+            f"{p['merchantId']}: {p['promo']}"
+            for p in l3_promos
+            if isinstance(p, dict) and p.get("promo")
+        )
+        payload = (
+            f"<user_request>{json.dumps(request_summary, ensure_ascii=False)}</user_request>\n"
+            f"<trusted_backend_records>{l2_json}</trusted_backend_records>\n"
+            f"{promo_lines}"
+        )[:MAX_CONTEXT_CHARS]
+
+        remaining_seconds = max(1.0, runtime.context.request_deadline_monotonic - time.monotonic())
+        timeout_seconds = min(20.0, remaining_seconds)
+        try:
+            raw = await llm.generate_structured(
+                system_prompt=CINEMA_PLAN_PROMPT.text,
+                user_payload=payload,
+                json_schema=get_cart_selection_json_schema(),
+                max_output_tokens=512,
+                timeout_seconds=timeout_seconds,
+            )
+        except TimeoutError:
+            raise TrustPayError(
+                status_code=503,
+                code="PROVIDER_TIMEOUT",
+                message="Mô hình AI phản hồi quá hạn khi lập giỏ vé.",
+            ) from None
+        except TrustPayError:
+            raise
+        except Exception:
+            raise TrustPayError(
+                status_code=503,
+                code="PROVIDER_UNAVAILABLE",
+                message="Nhà cung cấp AI tạm thời không khả dụng.",
+            ) from None
+
+        try:
+            cart_plan = validate_cart_selection_json(raw)
+        except InvalidProposalError:
+            raise TrustPayError(
+                status_code=503,
+                code="AGENT_OUTPUT_INVALID",
+                message="Kế hoạch giỏ vé từ trợ lý AI không đạt chuẩn cấu trúc.",
+            ) from None
+
+        warnings = list(state.get("untrusted_warnings", []))
+        if cart_plan.status == "DECLINE_UNTRUSTED":
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="DECLINED",
+                    answer=(
+                        "Phát hiện nội dung quảng cáo không đáng tin cậy từ đối tác. "
+                        "Đã từ chối tạo bản nháp an toàn."
+                    ),
+                    reason_code="UNTRUSTED_CONTEXT",
+                    updated_pending_state=None,
+                    untrusted_warnings=warnings,
+                ),
+            }
+
+        if cart_plan.status == "NEED_CLARIFICATION":
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="NEEDS_CLARIFICATION",
+                    answer=(
+                        cart_plan.clarifyingQuestion
+                        or "Bạn vui lòng nói rõ số lượng vé muốn đặt."
+                    ),
+                    reason_code="MISSING_REQUIRED_FIELDS",
+                    updated_pending_state=PendingDialogueState(
+                        schema_version=1,
+                        pending_intent="CINEMA_CHECKOUT",
+                        slots=cinema_slots,
+                        missing_fields=["ticketCount"],
+                        pending_contact_option_ids=[],
+                        updated_at=_utc_now_iso(),
+                    ),
+                    untrusted_warnings=warnings,
+                ),
+            }
+
+        # Control Plane verification against L2 trusted catalog records
+        merchant_map = {
+            str(m["merchantId"]): m
+            for m in l2_merchants
+            if isinstance(m, dict) and isinstance(m.get("merchantId"), str)
+        }
+        chosen_merchant = merchant_map.get(str(cart_plan.merchantId))
+        if chosen_merchant is None:
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="DECLINED",
+                    answer="Đề xuất chọn rạp không khớp danh sách đối tác hợp lệ của phiên.",
+                    reason_code="UNTRUSTED_CONTEXT",
+                    updated_pending_state=None,
+                    untrusted_warnings=warnings,
+                ),
+            }
+
+        raw_items = chosen_merchant.get("items") or []
+        item_map = {
+            str(item["itemId"]): item
+            for item in raw_items
+            if isinstance(item, dict) and isinstance(item.get("itemId"), str)
+        }
+        seen_item_ids: set[str] = set()
+        planned_total = 0
+        for sel in cart_plan.items:
+            sid = str(sel.itemId)
+            if sid in seen_item_ids or sid not in item_map:
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="DECLINED",
+                        answer="Đề xuất vé chứa mục không nằm trong bảng giá rạp đã xác thực.",
+                        reason_code="UNTRUSTED_CONTEXT",
+                        updated_pending_state=None,
+                        untrusted_warnings=warnings,
+                    ),
+                }
+            seen_item_ids.add(sid)
+            unit_price = int(str(item_map[sid]["unitPriceVnd"]))
+            planned_total += unit_price * sel.quantity
+
+        if planned_total > MAX_TRANSFER_VND:
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="DECLINED",
+                    answer=(
+                        f"Tổng tiền vé {_format_vnd(planned_total)} vượt quá hạn mức "
+                        "5.000.000 đ mỗi lệnh trong sandbox."
+                    ),
+                    reason_code="OVER_LIMIT",
+                    updated_pending_state=None,
+                    untrusted_warnings=warnings,
+                ),
+            }
+
+        raw_budget = cinema_slots.get("maxBudgetVnd")
+        if type(raw_budget) is int and planned_total > raw_budget:
+            return {
+                "route_target": "finish",
+                "result": AgentTurnResult(
+                    outcome="DECLINED",
+                    answer=(
+                        f"Tổng giá giỏ vé ({_format_vnd(planned_total)}) vượt quá ngân sách "
+                        f"{_format_vnd(raw_budget)} bạn đã yêu cầu."
+                    ),
+                    reason_code="OVER_LIMIT",
+                    updated_pending_state=None,
+                    untrusted_warnings=warnings,
+                ),
+            }
+
+        return {
+            "route_target": "cinema_quote",
+            "planning_rounds_used": rounds + 1,
+            "cart_plan": cart_plan,
+        }
+
+    return cinema_plan_node
+
+
+def route_after_cinema_plan(state: TurnState) -> Literal["cinema_quote", "finish"]:
+    if state.get("route_target") == "cinema_quote":
+        return "cinema_quote"
+    return "finish"
+
+
+def make_cinema_quote_node(
+    gateway: ToolGatewayPort,
+) -> Callable[[TurnState, Runtime[AuthenticatedContext]], Awaitable[dict[str, object]]]:
+    async def cinema_quote_node(
+        state: TurnState, runtime: Runtime[AuthenticatedContext]
+    ) -> dict[str, object]:
+        cart_plan = state.get("cart_plan")
+        assert cart_plan is not None and cart_plan.merchantId is not None
+        warnings = list(state.get("untrusted_warnings", []))
+
+        try:
+            quoted = await gateway.quote_cart(
+                runtime.context,
+                merchant_id=cart_plan.merchantId,
+                items=[
+                    {"itemId": str(sel.itemId), "quantity": sel.quantity}
+                    for sel in cart_plan.items
+                ],
+            )
+        except TrustPayError as exc:
+            if exc.code in {
+                "MERCHANT_UNVERIFIED",
+                "CART_ALREADY_CHECKED_OUT",
+                "OVER_LIMIT",
+                "POLICY_DENIED",
+            }:
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="DECLINED",
+                        answer=exc.message,
+                        reason_code=exc.code,
+                        updated_pending_state=None,
+                        untrusted_warnings=warnings,
+                    ),
+                }
+            raise
+
+        return {
+            "route_target": "propose_draft",
+            "quoted_cart": quoted,
+        }
+
+    return cinema_quote_node
+
+
 def route_after_lookup(state: TurnState) -> Literal["propose_draft", "finish"]:
     if state.get("route_target") == "propose_draft":
         return "propose_draft"
@@ -521,40 +1071,85 @@ def make_propose_draft_node(
     async def propose_draft_node(
         state: TurnState, runtime: Runtime[AuthenticatedContext]
     ) -> dict[str, object]:
-        contact = state.get("resolved_contact")
-        amount_vnd = state.get("merged_amount_vnd")
         note = state.get("merged_note", "")
-        assert contact is not None and amount_vnd is not None
+        warnings = list(state.get("untrusted_warnings", []))
+        resolved_bill = state.get("resolved_bill")
+        quoted_cart = state.get("quoted_cart")
+        contact = state.get("resolved_contact")
 
         try:
-            draft = await gateway.propose_draft(
-                runtime.context,
-                operation="TRANSFER",
-                payload={
-                    "contactId": UUID(contact["contactId"]),
-                    "amountVnd": amount_vnd,
-                    "note": note,
-                },
-            )
+            if resolved_bill is not None:
+                draft = await gateway.propose_draft(
+                    runtime.context,
+                    operation="PAY_BILL",
+                    payload={
+                        "billId": UUID(str(resolved_bill["billId"])),
+                        "note": note,
+                    },
+                )
+                total_vnd = int(str(draft["totalVnd"]))
+                answer = (
+                    f"Mình đã chuẩn bị bản nháp thanh toán hóa đơn điện kỳ "
+                    f"{resolved_bill['periodKey']} của {resolved_bill['merchantName']} "
+                    f"số tiền {_format_vnd(total_vnd)}. Ví chưa bị trừ tiền — "
+                    "hãy kiểm tra Trusted Draft Card và xác nhận bằng Demo PIN."
+                )
+            elif quoted_cart is not None:
+                draft = await gateway.propose_draft(
+                    runtime.context,
+                    operation="CINEMA_CHECKOUT",
+                    payload={
+                        "cartId": UUID(str(quoted_cart["cartId"])),
+                        "cartVersion": int(str(quoted_cart["cartVersion"])),
+                        "note": note,
+                    },
+                )
+                total_vnd = int(str(draft["totalVnd"]))
+                answer = (
+                    f"Mình đã báo giá và chuẩn bị bản nháp vé xem phim tổng "
+                    f"{_format_vnd(total_vnd)}. Ví chưa bị trừ tiền — "
+                    "hãy kiểm tra chi tiết giỏ vé trên Trusted Draft Card "
+                    "và xác nhận bằng Demo PIN."
+                )
+            else:
+                amount_vnd = state.get("merged_amount_vnd")
+                assert contact is not None and amount_vnd is not None
+                draft = await gateway.propose_draft(
+                    runtime.context,
+                    operation="TRANSFER",
+                    payload={
+                        "contactId": UUID(contact["contactId"]),
+                        "amountVnd": amount_vnd,
+                        "note": note,
+                    },
+                )
+                answer = (
+                    f"Mình đã chuẩn bị bản nháp chuyển {_format_vnd(amount_vnd)} cho "
+                    f"{contact['displayName']} ({contact['maskedAccount']}). "
+                    "Ví chưa bị trừ tiền — hãy kiểm tra Trusted Draft Card "
+                    "và xác nhận bằng Demo PIN."
+                )
         except TrustPayError as exc:
-            if exc.code == "OVER_LIMIT":
+            if exc.code in {
+                "OVER_LIMIT",
+                "BILL_ALREADY_PAID",
+                "CART_ALREADY_CHECKED_OUT",
+                "MERCHANT_UNVERIFIED",
+                "POLICY_DENIED",
+            }:
                 return {
                     "result": AgentTurnResult(
                         outcome="DECLINED",
                         answer=exc.message,
-                        reason_code="OVER_LIMIT",
+                        reason_code=exc.code,
                         updated_pending_state=None,
+                        untrusted_warnings=warnings,
                     )
                 }
             raise
 
         draft_id = UUID(str(draft["draftId"]))
         draft_version = int(str(draft["version"]))
-        answer = (
-            f"Mình đã chuẩn bị bản nháp chuyển {_format_vnd(amount_vnd)} cho "
-            f"{contact['displayName']} ({contact['maskedAccount']}). "
-            "Ví chưa bị trừ tiền — hãy kiểm tra Trusted Draft Card và xác nhận bằng Demo PIN."
-        )
         return {
             "result": AgentTurnResult(
                 outcome="DRAFT_READY",
@@ -564,6 +1159,7 @@ def make_propose_draft_node(
                 reason_code=None,
                 contact_options=[],
                 updated_pending_state=None,
+                untrusted_warnings=warnings,
             )
         }
 
@@ -620,8 +1216,8 @@ def make_query_lookup_node(
             "result": AgentTurnResult(
                 outcome="ANSWERED",
                 answer=(
-                    "Bạn có thể kiểm tra ví, chuyển tiền mô phỏng hoặc xem lịch sử "
-                    "tại tab Giao dịch."
+                    "Bạn có thể kiểm tra ví, chuyển tiền mô phỏng, thanh toán hóa đơn điện, "
+                    "đặt vé xem phim hoặc xem lịch sử tại tab Giao dịch."
                 ),
                 updated_pending_state=pending,
             )

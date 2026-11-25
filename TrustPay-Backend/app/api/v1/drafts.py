@@ -18,7 +18,7 @@ from app.modules.transaction.confirm_service import confirm_draft
 from app.modules.transaction.draft_service import (
     cancel_draft,
     get_draft_view,
-    patch_transfer_draft,
+    patch_draft,
 )
 
 router = APIRouter(prefix="/drafts", tags=["DraftAndConfirm"])
@@ -99,14 +99,12 @@ async def patch_draft_endpoint(
     except ValidationError as exc:
         raise _validation_error(exc, "Dữ liệu chỉnh sửa bản nháp không hợp lệ.") from None
 
-    if dto.cartItems is not None:
-        raise TrustPayError(
-            status_code=422,
-            code="BUSINESS_VALIDATION_FAILED",
-            message="Trường cartItems không áp dụng cho bản nháp chuyển tiền.",
-        )
-
-    data = await patch_transfer_draft(
+    cart_items = (
+        [(UUID(item.itemId), item.quantity) for item in dto.cartItems]
+        if dto.cartItems is not None
+        else None
+    )
+    data = await patch_draft(
         db,
         session_id=current_session.session_id,
         draft_id=draft_id,
@@ -114,6 +112,7 @@ async def patch_draft_endpoint(
         amount_vnd=dto.amountVnd,
         contact_id=UUID(dto.contactId) if dto.contactId is not None else None,
         note=dto.note,
+        cart_items=cart_items,
     )
     return {
         "data": data,

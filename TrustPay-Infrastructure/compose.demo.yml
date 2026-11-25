@@ -71,14 +71,25 @@ services:
       TRUSTPAY_COOKIE_SECURE: "true"
       TRUSTPAY_EXPOSE_OPENAPI: "false"
       TRUSTPAY_ENABLE_INTERNAL_READYZ: "true"
-      TRUSTPAY_EXPECTED_ALEMBIC_REVISION: ${TRUSTPAY_EXPECTED_ALEMBIC_REVISION:-0002_m2_protected_transfer}
+      TRUSTPAY_EXPECTED_ALEMBIC_REVISION: ${TRUSTPAY_EXPECTED_ALEMBIC_REVISION:-0003_m4_cart_items_grants}
       TRUSTPAY_PUBLIC_CONFIRM_ENABLED: ${TRUSTPAY_PUBLIC_CONFIRM_ENABLED:-false}
       TRUSTPAY_PROVIDER_MODE: ${TRUSTPAY_PROVIDER_MODE:-mock}
+      GEMINI_LLM_MODEL: ${GEMINI_LLM_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_STT_MODEL: ${GEMINI_STT_MODEL:-gemini-4-hydrogen}
+      GEMINI_LLM_THINKING_LEVEL: ${GEMINI_LLM_THINKING_LEVEL:-minimal}
+      GEMINI_STT_THINKING_LEVEL: ${GEMINI_STT_THINKING_LEVEL:-0}
+      GEMINI_THINKING_LEVEL: ${GEMINI_THINKING_LEVEL:-}
+      AZURE_SPEECH_REGION: ${AZURE_SPEECH_REGION:-japaneast}
+      AZURE_TTS_VOICE: ${AZURE_TTS_VOICE:-vi-VN-HoaiMyNeural}
+      TTS_RATE_LIMIT_MAX: ${TTS_RATE_LIMIT_MAX:-6}
+      PROVIDER_CONCURRENCY_LIMIT: ${PROVIDER_CONCURRENCY_LIMIT:-2}
       TRUSTPAY_SECRETS_DIR: /run/secrets
     secrets:
       - runtime_db_dsn
       - mandate_hmac_key
       - demo_pin
+      - gemini_api_key
+      - azure_speech_key
     security_opt:
       - no-new-privileges:true
     networks:
@@ -161,3 +172,7 @@ secrets:
     file: /etc/trustpay/secrets/mandate_hmac_key
   demo_pin:
     file: /etc/trustpay/secrets/demo_pin
+  gemini_api_key:
+    file: /etc/trustpay/secrets/gemini_api_key
+  azure_speech_key:
+    file: /etc/trustpay/secrets/azure_speech_key

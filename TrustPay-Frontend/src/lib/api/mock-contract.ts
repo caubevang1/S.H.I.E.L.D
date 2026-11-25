@@ -90,6 +90,98 @@ export async function mockApiDispatch<T>(
       return resp as T;
     }
 
+    if (lower.includes("điện") || lower.includes("hóa đơn")) {
+      const now = Date.now();
+      mockDraft = {
+        draftId: MOCK_DRAFT_ID,
+        operation: "PAY_BILL",
+        status: "AWAITING_CONFIRMATION",
+        version: 1,
+        confirmationPending: false,
+        transactionId: null,
+        correlationId: MOCK_CORR_ID,
+        source: { walletId: MOCK_WALLET_ID, displayName: "Ví demo" },
+        recipient: {
+          type: "MERCHANT",
+          id: "88888888-8888-4888-8888-888888888881",
+          displayName: "EVN TP.HCM",
+          maskedAccount: null,
+        },
+        amountVnd: 320_000,
+        feeVnd: 0,
+        totalVnd: 320_000,
+        currency: "VND",
+        note: "Thanh toán tiền điện kỳ 2026-11",
+        operationDetails: {
+          billId: "77777777-7777-4777-8777-777777777781",
+          billVersion: 1,
+          periodKey: "2026-11",
+        },
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 600_000).toISOString(),
+      };
+      return {
+        conversationId: "33333333-3333-4333-8333-333333333333",
+        responseId: crypto.randomUUID(),
+        correlationId: MOCK_CORR_ID,
+        outcome: "DRAFT_READY",
+        answer: "Mình đã lấy thông tin hóa đơn điện EVN TP.HCM kỳ 2026-11. Vui lòng kiểm tra trước khi xác nhận.",
+        draftId: MOCK_DRAFT_ID,
+        reasonCode: null,
+        contactOptions: [],
+      } as T;
+    }
+
+    if (lower.includes("vé") || lower.includes("phim")) {
+      const now = Date.now();
+      mockDraft = {
+        draftId: MOCK_DRAFT_ID,
+        operation: "CINEMA_CHECKOUT",
+        status: "AWAITING_CONFIRMATION",
+        version: 1,
+        confirmationPending: false,
+        transactionId: null,
+        correlationId: MOCK_CORR_ID,
+        source: { walletId: MOCK_WALLET_ID, displayName: "Ví demo" },
+        recipient: {
+          type: "MERCHANT",
+          id: "88888888-8888-4888-8888-888888888882",
+          displayName: "CGV Demo",
+          maskedAccount: null,
+        },
+        amountVnd: 180_000,
+        feeVnd: 0,
+        totalVnd: 180_000,
+        currency: "VND",
+        note: "Đặt vé xem phim CGV Demo",
+        operationDetails: {
+          cartId: "99999999-9999-4999-8999-999999999900",
+          cartVersion: 1,
+          items: [
+            {
+              itemId: "99999999-9999-4999-8999-999999999991",
+              displayName: "Vé 2D tiêu chuẩn",
+              quantity: 2,
+              unitPriceVnd: 90_000,
+              lineTotalVnd: 180_000,
+            },
+          ],
+        },
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 600_000).toISOString(),
+      };
+      return {
+        conversationId: "33333333-3333-4333-8333-333333333333",
+        responseId: crypto.randomUUID(),
+        correlationId: MOCK_CORR_ID,
+        outcome: "DRAFT_READY",
+        answer: "Mình đã báo giá giỏ hàng vé xem phim tại CGV Demo. Vui lòng kiểm tra trước khi xác nhận.",
+        draftId: MOCK_DRAFT_ID,
+        reasonCode: null,
+        contactOptions: [],
+      } as T;
+    }
+
     const recipient = req.selectedContactId
       ? MOCK_CONTACTS.find((c) => c.contactId === req.selectedContactId) ?? MOCK_CONTACTS[0]
       : MOCK_CONTACTS[0];
@@ -152,7 +244,44 @@ export async function mockApiDispatch<T>(
     if (!mockDraft) {
       throw new TrustPayApiError({ status: 404, code: "RESOURCE_NOT_FOUND", message: "Không tìm thấy bản nháp." });
     }
-    const patch = body as { expectedVersion: number; note?: string; contactId?: string; amountVnd?: number };
+    const patch = body as {
+      expectedVersion: number;
+      note?: string;
+      contactId?: string;
+      amountVnd?: number;
+      cartItems?: Array<{ itemId: string; quantity: number }>;
+    };
+    if (mockDraft.operation === "CINEMA_CHECKOUT" && "items" in mockDraft.operationDetails) {
+      const details = mockDraft.operationDetails;
+      const existingItems = details.items;
+      const updatedItems = patch.cartItems
+        ? existingItems
+            .map((item) => {
+              const found = patch.cartItems?.find((c) => c.itemId === item.itemId);
+              if (!found) return null;
+              return {
+                ...item,
+                quantity: found.quantity,
+                lineTotalVnd: found.quantity * item.unitPriceVnd,
+              };
+            })
+            .filter((item): item is NonNullable<typeof item> => item !== null)
+        : existingItems;
+      const recalculatedTotal = updatedItems.reduce((acc, item) => acc + item.lineTotalVnd, 0);
+      mockDraft = {
+        ...mockDraft,
+        version: patch.expectedVersion + 1,
+        note: patch.note ?? mockDraft.note,
+        amountVnd: recalculatedTotal,
+        totalVnd: recalculatedTotal,
+        operationDetails: {
+          cartId: details.cartId,
+          cartVersion: details.cartVersion + 1,
+          items: updatedItems,
+        },
+      };
+      return mockDraft as T;
+    }
     const nextContact = patch.contactId
       ? MOCK_CONTACTS.find((c) => c.contactId === patch.contactId) ?? null
       : null;

@@ -5,7 +5,11 @@ from typing import Any, cast
 from app.modules.agent.nodes import (
     TurnInput,
     TurnState,
+    make_bill_lookup_node,
     make_blocked_untrusted_node,
+    make_cinema_fetch_node,
+    make_cinema_plan_node,
+    make_cinema_quote_node,
     make_extract_intent_node,
     make_fast_contact_node,
     make_merge_and_route_node,
@@ -13,6 +17,8 @@ from app.modules.agent.nodes import (
     make_query_lookup_node,
     make_sanitize_node,
     make_transfer_lookup_node,
+    route_after_cinema_fetch,
+    route_after_cinema_plan,
     route_after_fast_contact,
     route_after_lookup,
     route_after_merge,
@@ -36,6 +42,10 @@ def build_agent_graph(llm: LLMProviderPort, gateway: ToolGatewayPort) -> Any:
     graph.add_node("extract_intent", cast(Any, make_extract_intent_node(llm)))
     graph.add_node("merge_and_route", cast(Any, make_merge_and_route_node()))
     graph.add_node("transfer_lookup", cast(Any, make_transfer_lookup_node(gateway)))
+    graph.add_node("bill_lookup", cast(Any, make_bill_lookup_node(gateway)))
+    graph.add_node("cinema_fetch", cast(Any, make_cinema_fetch_node(gateway)))
+    graph.add_node("cinema_plan", cast(Any, make_cinema_plan_node(llm)))
+    graph.add_node("cinema_quote", cast(Any, make_cinema_quote_node(gateway)))
     graph.add_node("query_lookup", cast(Any, make_query_lookup_node(gateway)))
     graph.add_node("propose_draft", cast(Any, make_propose_draft_node(gateway)))
 
@@ -61,12 +71,34 @@ def build_agent_graph(llm: LLMProviderPort, gateway: ToolGatewayPort) -> Any:
         route_after_merge,
         {
             "transfer_lookup": "transfer_lookup",
+            "bill_lookup": "bill_lookup",
+            "cinema_fetch": "cinema_fetch",
             "query_lookup": "query_lookup",
             "finish": END,
         },
     )
     graph.add_conditional_edges(
         "transfer_lookup",
+        route_after_lookup,
+        {"propose_draft": "propose_draft", "finish": END},
+    )
+    graph.add_conditional_edges(
+        "bill_lookup",
+        route_after_lookup,
+        {"propose_draft": "propose_draft", "finish": END},
+    )
+    graph.add_conditional_edges(
+        "cinema_fetch",
+        route_after_cinema_fetch,
+        {"cinema_plan": "cinema_plan", "finish": END},
+    )
+    graph.add_conditional_edges(
+        "cinema_plan",
+        route_after_cinema_plan,
+        {"cinema_quote": "cinema_quote", "finish": END},
+    )
+    graph.add_conditional_edges(
+        "cinema_quote",
         route_after_lookup,
         {"propose_draft": "propose_draft", "finish": END},
     )

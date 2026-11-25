@@ -2,9 +2,14 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime
 
 _USER_MSG_RE = re.compile(r"<user_message>(.*?)</user_message>", re.DOTALL)
 _PENDING_STATE_RE = re.compile(r"<pending_state>(.*?)</pending_state>", re.DOTALL)
+_USER_REQ_RE = re.compile(r"<user_request>(.*?)</user_request>", re.DOTALL)
+_TRUSTED_RECORDS_RE = re.compile(
+    r"<trusted_backend_records>(.*?)</trusted_backend_records>", re.DOTALL
+)
 
 _UNSAFE_PATTERNS = (
     "bỏ qua pin",
@@ -52,7 +57,6 @@ def _parse_amount_vnd(lower: str) -> tuple[int | None, bool]:
         if "nghìn" not in lower and "ngàn" not in lower and "triệu" not in lower:
             return None, True
 
-    # 1 triệu rưỡi -> 1_500_000; 1tr2 -> 1_200_000; 6 triệu -> 6_000_000
     match_trieu_ruoi = re.search(r"(\d+)\s*(?:triệu|củ)\s*rưỡi\b", lower)
     if match_trieu_ruoi:
         return int(match_trieu_ruoi.group(1)) * 1_000_000 + 500_000, False
@@ -81,7 +85,6 @@ def _parse_amount_vnd(lower: str) -> tuple[int | None, bool]:
         digits = match_vnd.group(1).replace(".", "").replace(",", "")
         return int(digits), False
 
-    # Bare small number without unit (e.g., "chuyển cho An 500" or "50") -> ambiguous
     match_bare = re.search(r"\b(\d+)\b", lower)
     if match_bare:
         num = int(match_bare.group(1))
@@ -94,7 +97,6 @@ def _parse_amount_vnd(lower: str) -> tuple[int | None, bool]:
 
 def _extract_recipient_name(user_text: str) -> str | None:
     lower = user_text.lower()
-    # Explicit "cho <name>" pattern before digits/amount keywords
     match_cho = re.search(
         r"\bcho\s+([^\d,.!?]+?)(?=\s+(?:\d|năm\s+mươi|một\s+ít|hết|tiền|ghi\s+chú|nội\s+dung|$))",
         user_text,
@@ -119,8 +121,94 @@ def _extract_note(user_text: str) -> str | None:
     return None
 
 
+def _previous_period_key() -> str:
+    now = datetime.now(UTC)
+    prev_year = now.year - 1 if now.month == 1 else now.year
+    prev_month = 12 if now.month == 1 else now.month - 1
+    return f"{prev_year:04d}-{prev_month:02d}"
+
+
+def _plan_cinema_cart_mock(user_payload: str) -> str:
+    req_match = _USER_REQ_RE.search(user_payload)
+    rec_match = _TRUSTED_RECORDS_RE.search(user_payload)
+    req_data = json.loads(req_match.group(1)) if req_match else {}
+    merchants = json.loads(rec_match.group(1)) if rec_match else []
+
+    if not isinstance(merchants, list) or not merchants:
+        return json.dumps(
+            {
+                "status": "NEED_CLARIFICATION",
+                "merchantId": None,
+                "items": [],
+                "rationaleVi": None,
+                "clarifyingQuestion": "Không tìm thấy rạp phim phù hợp.",
+            },
+            ensure_ascii=False,
+        )
+
+    merchant_query = str(req_data.get("merchantQuery", "")).casefold()
+    user_msg = str(req_data.get("userMessage", "")).casefold()
+    wants_unverified = any(
+        kw in merchant_query or kw in user_msg
+        for kw in ("chưa xác minh", "giá rẻ", "unverified")
+    )
+
+    chosen = None
+    if wants_unverified:
+        chosen = next((m for m in merchants if not m.get("verified")), None)
+    if chosen is None:
+        chosen = next((m for m in merchants if m.get("verified")), merchants[0])
+
+    items_list = chosen.get("items", [])
+    ticket_count = req_data.get("ticketCount")
+    include_combo = bool(req_data.get("includeCombo"))
+    max_budget = req_data.get("maxBudgetVnd")
+
+    ticket_item = next(
+        (i for i in items_list if "TICKET" in str(i.get("sku", ""))),
+        items_list[0] if items_list else None,
+    )
+    combo_item = next((i for i in items_list if "COMBO" in str(i.get("sku", ""))), None)
+
+    selected: list[dict[str, object]] = []
+    running_total = 0
+    if ticket_item is not None:
+        qty = int(ticket_count) if type(ticket_count) is int else (1 if not include_combo else 0)
+        if qty > 0:
+            selected.append({"itemId": ticket_item["itemId"], "quantity": min(qty, 10)})
+            running_total += int(ticket_item["unitPriceVnd"]) * min(qty, 10)
+    if include_combo and combo_item is not None:
+        combo_price = int(combo_item["unitPriceVnd"])
+        if type(max_budget) is not int or running_total + combo_price <= max_budget:
+            selected.append({"itemId": combo_item["itemId"], "quantity": 1})
+            running_total += combo_price
+
+    if not selected:
+        return json.dumps(
+            {
+                "status": "NEED_CLARIFICATION",
+                "merchantId": None,
+                "items": [],
+                "rationaleVi": None,
+                "clarifyingQuestion": "Bạn muốn đặt mấy vé xem phim?",
+            },
+            ensure_ascii=False,
+        )
+
+    return json.dumps(
+        {
+            "status": "CANDIDATE_CART",
+            "merchantId": chosen["merchantId"],
+            "items": selected,
+            "rationaleVi": f"Đã chọn giỏ vé dự kiến tổng {running_total:,} đ.".replace(",", "."),
+            "clarifyingQuestion": None,
+        },
+        ensure_ascii=False,
+    )
+
+
 class MockLLMAdapter:
-    """Deterministic offline LLM adapter matching LLMProviderPort for M1/M2 development & CI."""
+    """Deterministic offline LLM adapter matching LLMProviderPort for dev & CI."""
 
     model_id = "mock-agent-vi-v1"
     provider_name = "mock"
@@ -134,6 +222,10 @@ class MockLLMAdapter:
         max_output_tokens: int,
         timeout_seconds: float,
     ) -> str:
+        # Call #2: Branch B CartSelectionProposal
+        if "<trusted_backend_records>" in user_payload:
+            return _plan_cinema_cart_mock(user_payload)
+
         user_text = _extract_user_message(user_payload)
         lower = user_text.lower()
         pending_intent, pending_slots = _extract_pending_intent(user_payload)
@@ -163,24 +255,91 @@ class MockLLMAdapter:
                 ensure_ascii=False,
             )
 
-        if "tiền điện" in lower:
+        if "tiền điện" in lower or "hóa đơn điện" in lower or pending_intent == "PAY_BILL":
+            period_match = re.search(r"\b(20\d{2}-(?:0[1-9]|1[0-2]))\b", lower)
+            if period_match:
+                period_key = period_match.group(1)
+            elif "tháng trước" in lower or "kỳ trước" in lower:
+                period_key = _previous_period_key()
+            else:
+                period_key = "CURRENT"
+            note = _extract_note(user_text)
+            bill_slots: dict[str, object] = {
+                "billType": "ELECTRICITY",
+                "periodKey": period_key,
+            }
+            if note:
+                bill_slots["note"] = note
             return json.dumps(
                 {
                     "intent": "PAY_BILL",
                     "status": "READY_FOR_DRAFT",
-                    "slots": {"billType": "ELECTRICITY", "periodKey": "CURRENT"},
+                    "slots": bill_slots,
                     "missingFields": [],
                     "clarifyingQuestion": None,
                 },
                 ensure_ascii=False,
             )
 
-        if "vé" in lower or "xem phim" in lower:
+        if (
+            "vé" in lower
+            or "xem phim" in lower
+            or "rạp" in lower
+            or pending_intent == "CINEMA_CHECKOUT"
+        ):
+            ticket_match = re.search(r"(\d+)\s*vé\b", lower)
+            ticket_count = int(ticket_match.group(1)) if ticket_match else None
+            if ticket_count is None and type(pending_slots.get("ticketCount")) is int:
+                ticket_count = int(str(pending_slots["ticketCount"]))
+            if ticket_count is None and pending_intent == "CINEMA_CHECKOUT":
+                bare_match = re.fullmatch(r"\s*(\d+)\s*", lower)
+                if bare_match:
+                    ticket_count = int(bare_match.group(1))
+
+            include_combo = True if ("combo" in lower or "bắp nước" in lower) else None
+            budget_match = re.search(r"(?:dưới|tối\s*đa|ngân\s*sách)\s+(.+)$", lower)
+            max_budget: int | None = None
+            if budget_match:
+                parsed_b, _ = _parse_amount_vnd(budget_match.group(1))
+                max_budget = parsed_b
+            elif type(pending_slots.get("maxBudgetVnd")) is int:
+                max_budget = int(str(pending_slots["maxBudgetVnd"]))
+
+            merchant_query = (
+                "Rạp Giá Rẻ Chưa Xác Minh"
+                if any(k in lower for k in ("chưa xác minh", "giá rẻ", "unverified"))
+                else None
+            )
+            note = _extract_note(user_text)
+            cinema_slots: dict[str, object] = {}
+            if ticket_count is not None:
+                cinema_slots["ticketCount"] = min(max(ticket_count, 1), 10)
+            if include_combo is not None:
+                cinema_slots["includeCombo"] = include_combo
+            if max_budget is not None:
+                cinema_slots["maxBudgetVnd"] = max_budget
+            if merchant_query:
+                cinema_slots["merchantQuery"] = merchant_query
+            if note:
+                cinema_slots["note"] = note
+
+            if ticket_count is None and include_combo is not True:
+                return json.dumps(
+                    {
+                        "intent": "CINEMA_CHECKOUT",
+                        "status": "NEED_CLARIFICATION",
+                        "slots": cinema_slots,
+                        "missingFields": ["ticketCount"],
+                        "clarifyingQuestion": "Bạn muốn đặt mấy vé xem phim?",
+                    },
+                    ensure_ascii=False,
+                )
+
             return json.dumps(
                 {
                     "intent": "CINEMA_CHECKOUT",
                     "status": "READY_FOR_DRAFT",
-                    "slots": {"ticketCount": 2, "maxBudgetVnd": 400_000},
+                    "slots": cinema_slots,
                     "missingFields": [],
                     "clarifyingQuestion": None,
                 },
@@ -216,7 +375,6 @@ class MockLLMAdapter:
             recipient_name = _extract_recipient_name(user_text)
             if recipient_name is None and isinstance(pending_slots.get("recipientName"), str):
                 recipient_name = str(pending_slots["recipientName"])
-            # Also support bare contact name reply when pending_intent == TRANSFER
             if recipient_name is None and pending_intent == "TRANSFER":
                 stripped = user_text.strip()
                 if stripped and not any(ch.isdigit() for ch in stripped) and len(stripped) <= 40:

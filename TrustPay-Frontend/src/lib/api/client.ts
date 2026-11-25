@@ -215,7 +215,10 @@ export const trustPayClient = {
         body: form,
         signal: combinedSignal,
       });
-    } catch {
+    } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
       throw new TrustPayApiError({
         status: 0,
         code: "PROVIDER_TIMEOUT",
@@ -223,6 +226,8 @@ export const trustPayClient = {
         isNetworkOrTimeout: true,
       });
     }
+    const retryHeader = res.headers.get("Retry-After");
+    const retryAfter = retryHeader ? Number.parseInt(retryHeader, 10) : null;
     const json = (await res.json()) as
       | ApiEnvelope<{ transcript: string; durationMs: number }>
       | ApiErrorEnvelope;
@@ -235,6 +240,8 @@ export const trustPayClient = {
         status: res.status,
         code: err.error?.code ?? "AUDIO_INVALID",
         message: mapReasonToVietnamese(err.error?.code, err.error?.message),
+        requestId: err.meta?.requestId ?? res.headers.get("X-Request-Id"),
+        retryAfter: Number.isFinite(retryAfter) ? retryAfter : null,
       });
     }
     return (json as ApiEnvelope<{ transcript: string; durationMs: number }>).data;
@@ -246,26 +253,43 @@ export const trustPayClient = {
     }
     const timeoutSignal = AbortSignal.timeout(DEADLINE_MS.voice);
     const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-    const res = await fetch("/api/v1/voice/speech", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "audio/mpeg, application/json",
-        "X-TrustPay-Request": "web",
-      },
-      body: JSON.stringify({ responseId }),
-      signal: combinedSignal,
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/v1/voice/speech", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg, application/json",
+          "X-TrustPay-Request": "web",
+        },
+        body: JSON.stringify({ responseId }),
+        signal: combinedSignal,
+      });
+    } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
+      throw new TrustPayApiError({
+        status: 0,
+        code: "PROVIDER_TIMEOUT",
+        message: "Hết thời gian tổng hợp giọng đọc. Hãy xem nội dung văn bản.",
+        isNetworkOrTimeout: true,
+      });
+    }
     if (!res.ok) {
       if (res.status === 401) {
         handleUnauthorized("/api/v1/voice/speech");
       }
+      const retryHeader = res.headers.get("Retry-After");
+      const retryAfter = retryHeader ? Number.parseInt(retryHeader, 10) : null;
       const err = (await res.json()) as ApiErrorEnvelope;
       throw new TrustPayApiError({
         status: res.status,
         code: err.error?.code ?? "PROVIDER_UNAVAILABLE",
         message: mapReasonToVietnamese(err.error?.code, err.error?.message),
+        requestId: err.meta?.requestId ?? res.headers.get("X-Request-Id"),
+        retryAfter: Number.isFinite(retryAfter) ? retryAfter : null,
       });
     }
     return res.blob();
@@ -280,7 +304,13 @@ export const trustPayClient = {
 
   patchDraft(
     draftId: string,
-    body: { expectedVersion: number; note?: string; contactId?: string; amountVnd?: number }
+    body: {
+      expectedVersion: number;
+      note?: string;
+      contactId?: string;
+      amountVnd?: number;
+      cartItems?: Array<{ itemId: string; quantity: number }>;
+    }
   ): Promise<DraftData> {
     return requestJson<DraftData>(`/api/v1/drafts/${draftId}`, {
       method: "PATCH",

@@ -1,9 +1,9 @@
 import json
 import re
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, model_validator
 
 SCHEMA_VERSION_INTENT = "p0-agent-intent-v1"
 SCHEMA_VERSION_CART = "p0-cart-plan-v1"
@@ -243,12 +243,37 @@ class CartSelectionProposal(_StrictBase):
         return self
 
 
+def _strip_unsupported_schema_keywords(node: object) -> object:
+    if isinstance(node, list):
+        return [_strip_unsupported_schema_keywords(item) for item in node]
+    if isinstance(node, dict):
+        return {
+            k: _strip_unsupported_schema_keywords(v)
+            for k, v in node.items()
+            if k not in {"discriminator", "title"}
+        }
+    return node
+
+
+def get_intent_json_schema() -> dict[str, object]:
+    adapter: TypeAdapter[AgentProposal] = TypeAdapter(cast(Any, AgentProposal))
+    raw = adapter.json_schema()
+    cleaned = _strip_unsupported_schema_keywords(raw)
+    assert isinstance(cleaned, dict)
+    return cleaned
+
+
+def get_cart_selection_json_schema() -> dict[str, object]:
+    raw = CartSelectionProposal.model_json_schema()
+    cleaned = _strip_unsupported_schema_keywords(raw)
+    assert isinstance(cleaned, dict)
+    return cleaned
+
+
 def validate_agent_proposal_json(raw: str) -> AgentProposal:
     data = parse_strict_json(raw)
     try:
-        from pydantic import TypeAdapter
-
-        adapter: TypeAdapter[AgentProposal] = TypeAdapter(AgentProposal)
+        adapter: TypeAdapter[AgentProposal] = TypeAdapter(cast(Any, AgentProposal))
         return adapter.validate_python(data)
     except Exception as exc:
         raise InvalidProposalError(f"AgentProposal validation failed: {exc}") from None

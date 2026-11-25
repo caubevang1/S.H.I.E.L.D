@@ -9,7 +9,8 @@ Thư mục này tổng hợp việc đã làm, bằng chứng, việc đang vư�
 | [Day 1 — 24/11/2026](day1/README.md) | M0 — Scope & PoC | Bộ tài liệu nền, PoC M0 đạt 6/6 và bàn giao M1. |
 | [Day 2 — 25/11/2026](day2/README.md) | M1 — Foundations | Hoàn thiện thiết kế mục 12–13, đồng bộ SSOT, triển khai & nghiệm thu 4/4 M1 (`M1-01`–`M1-08`), dựng stack AWS nền. |
 | [Day 3 — 26/11/2026](day3/README.md) | M2 — Protected transfer | Hoàn tất & nghiệm thu 4/4 M2 (`M2-01`–`M2-06`): chuyển tiền bảo vệ trên PG16, FE live API, `E2E-01`/`E2E-02` và smoke HTTPS EC2 (`TRUSTPAY_PUBLIC_CONFIRM_ENABLED=false`, `mock`). |
-| [Day 4 — 27/11/2026](day4/README.md) | M3 — AgentShield | Đạt 4/4 cổng kỹ thuật local (`M3-01`–`M3-06`: 38/38 pytest PG16, 8/8 Playwright E2E, FE build sạch); `M3-07` sẵn sàng để Operator publish GHCR & bật confirm (`mock`) trên EC2. |
+| [Day 4 — 27/11/2026](day4/README.md) | M3 — AgentShield | Hoàn tất & nghiệm thu 5/5 Gate M3 (`M3-01`–`M3-07`): 38/38 pytest PG16, 8/8 Playwright E2E, FE build sạch, và `smoke-https.sh --verify-confirm` pass 18/18 checks trên EC2 (`TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true`, `mock`). |
+| [Day 5 — 28/11/2026](day5/README.md) | M4 — Voice & biến thể | Hoàn tất code & kiểm chứng local M4 (`M4-01`–`M4-06`: `47/47 pytest` PG16 `0003`, `12/12 Playwright E2E`, `next build` sạch) và **Live Gate Gemini/Azure** (`LLM=gemini-3.5-flash-lite minimal` 5/5 `1.4s p50`, `STT=gemini-4-hydrogen budget=0` 5/5 `3.5s p50`, `Azure TTS` 4/4); mở rộng `smoke-https.sh --verify-m4` (còn chờ Operator xác nhận tier/ngân sách, rollout EC2 `live` & smoke mic Chrome HTTPS). |
 
 Mốc trong bảng là kế hoạch, không phải trạng thái nghiệm thu. Đối chiếu [Master Timeline](../14.%20Master%20timelines.md) và [Resource & Staffing Plan](../15.%20Resource%20%26%20Staffing%20Plan.md) khi chuyển mốc hoặc đổi người phụ trách.
 

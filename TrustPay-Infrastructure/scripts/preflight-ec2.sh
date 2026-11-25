@@ -8,6 +8,7 @@ DATA_MOUNT="/srv/trustpay/data"
 SECRETS_DIR="/etc/trustpay/secrets"
 INIT_DIRS=false
 TEST_CONTAINER_NET=false
+VERIFY_LIVE_SECRETS=false
 FAILURES=0
 
 for arg in "$@"; do
@@ -18,9 +19,12 @@ for arg in "$@"; do
     --test-container-net)
       TEST_CONTAINER_NET=true
       ;;
+    --verify-live-secrets)
+      VERIFY_LIVE_SECRETS=true
+      ;;
     -h|--help)
       cat <<'EOF'
-Usage: preflight-ec2.sh [--init-dirs] [--test-container-net]
+Usage: preflight-ec2.sh [--init-dirs] [--test-container-net] [--verify-live-secrets]
 
 Checks EBS UUID mount, Docker/Compose, systemd mount guard, DOCKER-USER IMDSv2 block,
 NTP time sync, free disk space, and secret file permissions (without reading contents).
@@ -116,6 +120,10 @@ check_secret_file "migration_db_dsn" "10001"
 check_secret_file "runtime_db_dsn" "10001"
 check_secret_file "mandate_hmac_key" "10001"
 check_secret_file "demo_pin" "10001"
+if [[ "$VERIFY_LIVE_SECRETS" == true ]]; then
+  check_secret_file "gemini_api_key" "10001"
+  check_secret_file "azure_speech_key" "10001"
+fi
 
 # 4. Docker, Compose, systemd drop-in, IMDSv2 block, NTP, disk
 if systemctl is-active --quiet docker; then

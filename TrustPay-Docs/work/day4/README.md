@@ -1,7 +1,7 @@
 # Day 4 — Củng cố bảo mật & Bất biến sổ cái (M3 — AgentShield)
 
 **Ngày:** 27/11/2026 (UTC+7) · **Mốc kế hoạch:** M3 — AgentShield  
-**Trạng thái:** **Local Gate M3 — Passed (`M3-01`–`M3-06` 100% pass, 0 vi phạm tài chính/bảo mật); `M3-07` sẵn sàng để Operator publish GHCR & mở confirm (`mock`) trên AWS EC2.**
+**Trạng thái:** **M3 — Passed (5/5 tiêu chí Gate M3 đạt 100%, 0 vi phạm tài chính/bảo mật; EC2 `trustpay.duckdns.org` pass `smoke-https.sh --verify-confirm` 18/18 checks với `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true`, `mock`).**
 
 [Hướng dẫn nhật ký công việc](../README.md) · [Nhật ký Day 3 (M2)](../day3/README.md) · [Danh mục TrustPay Docs](../../README.md) · [Master Timeline](../../14.%20Master%20timelines.md) · [Staffing Plan](../../15.%20Resource%20%26%20Staffing%20Plan.md) · [Database Design](../../04.%20Database%20design%20%26%20analysis.md) · [API Contracts](../../07.%20API%20contracts.md) · [Security Design](../../10.%20Security%20Design%20%26%20Threat%20Model.md) · [Testing & Evaluation](../../11.%20Testing%20%26%20Evaluation%20Strategy.md)
 
@@ -83,7 +83,7 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md), [Database Desi
 
 ### C. Cổng Gate M3 & Mở Đường Ghi Công Khai (`mock`) trên AWS EC2
 
-- [ ] **M3-07 · Chốt Gate M3, Publish GHCR Digest M3 & Bật Confirm công khai (`mock`) trên EC2 — A (chủ trì) + B (kiểm chéo).** [Chi tiết M3-07](M3-07.md)
+- [x] **M3-07 · Chốt Gate M3, Publish GHCR Digest M3 & Bật Confirm công khai (`mock`) trên EC2 — A (chủ trì) + B (kiểm chéo).** [Chi tiết M3-07](M3-07.md)
   - **Điều kiện tiên quyết (No-go nếu thiếu):** Toàn bộ `M3-01`–`M3-06` đạt 100%, CI xanh trên commit ứng viên và **0 vi phạm tài chính/bảo mật**. Nếu bất kỳ ca nào thuộc `VT-01`, `VT-05–07`, `VT-09–12` thất bại, **dừng mở đường ghi** và ưu tiên sửa trước khi sang M4.
   - **Đầu ra:**
     - Chạy `.github/workflows/release-images.yml` (`publish=true`) trên commit ứng viên M3 để lấy cặp image digest `linux/amd64` mới (`backend@sha256:...`, `frontend@sha256:...`).
@@ -102,7 +102,7 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md), [Database Desi
 | 2 | Cạnh tranh có thứ tự (edit/cancel/reset/balance/key), rollback giữa 2 bút toán, đối soát T1/T2/T3 và bất biến chứng từ đạt chuẩn Financial Oracle | `pytest` integration `VT-07/*`, `VT-09/*`, `VT-10/*` + CLI `reconciliation.py` trên PostgreSQL 16 thật | **Đạt** (`7/7` ca pass + Financial Oracle sạch) |
 | 3 | Truy vết `correlationId`, 0 rò rỉ canary nhạy cảm và ranh giới Agent/ToolGateway (0 DB lock khi inference) đạt 100% | `pytest` `VT-11/*`, `VT-12/*` + `tests/architecture/` | **Đạt** (`4/4` architecture + `2/2` VT-11/12 pass) |
 | 4 | Frontend xử lý chuẩn edit/cancel/error/401 và khôi phục `PENDING`/`UNKNOWN` chỉ đọc (0 auto-retry confirm) | `eslint .`, `tsc --noEmit`, `NEXT_PUBLIC_MOCK_API=false pnpm build` + Playwright `E2E-01`, `E2E-02`, `E2E-04`–`E2E-09` | **Đạt** (Build 0 lỗi + Playwright `8/8` pass 18.6s) |
-| 5 | Mở cổng confirm công khai (`TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true`, `mock`) trên `trustpay.duckdns.org` chỉ sau khi đạt 4/4 cổng trên | GHCR `@sha256:` digests M3 + `smoke-https.sh --verify-confirm` + kiểm chéo trình duyệt ngoài của B | **Chờ Operator rollout EC2** (đã chuẩn bị `smoke-https.sh --verify-confirm` & [runbook M3-07](M3-07.md)) |
+| 5 | Mở cổng confirm công khai (`TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true`, `mock`) trên `trustpay.duckdns.org` chỉ sau khi đạt 4/4 cổng trên | GHCR `@sha256:` digests M3 + `smoke-https.sh --verify-confirm` + kiểm chéo trình duyệt ngoài của B | **Đạt** (`smoke-https.sh --verify-confirm trustpay.duckdns.org` pass 18/18 checks; xem [biên bản M3-07](M3-07.md)) |
 
 ---
 

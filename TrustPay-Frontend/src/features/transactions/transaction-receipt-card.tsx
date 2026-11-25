@@ -6,6 +6,10 @@ import type { ReceiptDto } from "@/lib/api/types";
 import { formatOperationLabel, formatUtcToVnTime, formatVnd } from "@/lib/format";
 
 export function TransactionReceiptCard({ receipt }: { receipt: ReceiptDto }) {
+  const details = receipt.operationDetails;
+  const isBill = receipt.operation === "PAY_BILL" && "periodKey" in details;
+  const isCinema = receipt.operation === "CINEMA_CHECKOUT" && "items" in details;
+
   return (
     <Card data-testid="receipt-card" className="border-accent/50">
       <CardHeader>
@@ -32,6 +36,12 @@ export function TransactionReceiptCard({ receipt }: { receipt: ReceiptDto }) {
             {receipt.recipient.displayName}
             {receipt.recipient.maskedAccount ? ` (${receipt.recipient.maskedAccount})` : ""}
           </span>
+          {isBill && (
+            <>
+              <span className="text-muted-foreground">Kỳ hóa đơn</span>
+              <span className="text-right font-mono font-medium">{details.periodKey}</span>
+            </>
+          )}
           <span className="text-muted-foreground">Phí giao dịch</span>
           <span className="text-right font-medium">{formatVnd(receipt.feeVnd)}</span>
           <span className="text-muted-foreground">Ghi chú</span>
@@ -41,6 +51,19 @@ export function TransactionReceiptCard({ receipt }: { receipt: ReceiptDto }) {
           <span className="text-muted-foreground">Correlation ID</span>
           <span className="text-right font-mono">{receipt.correlationId}</span>
         </div>
+        {isCinema && details.items.length > 0 && (
+          <div className="rounded-lg border border-border/70 bg-muted/30 p-2.5 space-y-1.5 text-xs">
+            <p className="font-medium text-muted-foreground">Chi tiết vé / combo</p>
+            {details.items.map((item) => (
+              <div key={item.itemId} className="flex items-center justify-between gap-2">
+                <span>
+                  {item.displayName} × {item.quantity} ({formatVnd(item.unitPriceVnd)})
+                </span>
+                <span className="font-medium tabular-nums">{formatVnd(item.lineTotalVnd)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

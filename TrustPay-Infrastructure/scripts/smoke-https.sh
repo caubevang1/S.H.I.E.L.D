@@ -1,14 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# External HTTPS smoke check against public Caddy origin (Doc 09 §09.6 / Day 2–4).
-# Usage: ./smoke-https.sh [--verify-confirm] [DEMO_HOST]
+# External HTTPS smoke check against public Caddy origin (Doc 09 §09.6 / Day 2–5).
+# Usage: ./smoke-https.sh [--verify-confirm] [--verify-m4] [DEMO_HOST]
 
 VERIFY_CONFIRM=false
-if [[ "${1:-}" == "--verify-confirm" ]]; then
-  VERIFY_CONFIRM=true
-  shift
-fi
+VERIFY_M4=false
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --verify-confirm)
+      VERIFY_CONFIRM=true
+      shift
+      ;;
+    --verify-m4)
+      VERIFY_M4=true
+      VERIFY_CONFIRM=true
+      shift
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
 
 DEMO_HOST="${1:-${DEMO_HOST:-trustpay.duckdns.org}}"
 DEMO_PIN="${DEMO_PIN:-246810}"
@@ -19,7 +32,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 pass() { printf '[OK]   %s\n' "$1"; }
 fail() { printf '[FAIL] %s\n' "$1" >&2; exit 1; }
 
-echo "=== TrustPay External HTTPS Smoke: $BASE_URL (verify_confirm=$VERIFY_CONFIRM) ==="
+echo "=== TrustPay External HTTPS Smoke: $BASE_URL (verify_confirm=$VERIFY_CONFIRM, verify_m4=$VERIFY_M4) ==="
 
 # 1. /healthz 200 + Cache-Control: no-store
 HEALTH_HEADERS="$TMP_DIR/health.hdr"
@@ -165,6 +178,110 @@ PY
   BOLA_T="$(curl -sS --max-time 10 -b "$TMP_DIR/cookiesB.txt" -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/transactions/$TX_ID")"
   [[ "$BOLA_D" == "404" && "$BOLA_T" == "404" ]] || fail "Cross-session BOLA failed ($BOLA_D / $BOLA_T)"
   pass "Cross-session BOLA isolation verified -> 404"
+fi
+
+if [[ "$VERIFY_M4" == "true" ]]; then
+  # 8. PAY_BILL lifecycle -> confirm (balance 9,180,000) -> repeat declined BILL_ALREADY_PAID
+  BILL_TURN_CODE="$(curl -sS --max-time 20 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/bill_turn.json" -w '%{http_code}' \
+    -X POST -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -d '{"text":"Thanh toán tiền điện tháng này"}' \
+    "$BASE_URL/api/v1/conversations/$CONV_ID/messages")"
+  [[ "$BILL_TURN_CODE" == "200" ]] || fail "PAY_BILL turn returned HTTP $BILL_TURN_CODE"
+  BILL_DRAFT_ID="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; assert d["outcome"]=="DRAFT_READY"; print(d["draftId"])' "$TMP_DIR/bill_turn.json")"
+
+  BILL_KEY="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+  BILL_CONF_CODE="$(curl -sS --max-time 15 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/bill_conf.json" -w '%{http_code}' \
+    -X POST -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -H "Idempotency-Key: $BILL_KEY" \
+    -d "{\"expectedVersion\":1,\"demoPin\":\"$DEMO_PIN\"}" \
+    "$BASE_URL/api/v1/drafts/$BILL_DRAFT_ID/confirm")"
+  [[ "$BILL_CONF_CODE" == "200" ]] || fail "PAY_BILL confirm returned HTTP $BILL_CONF_CODE"
+
+  curl -sS --max-time 10 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/wallet_bill.json" "$BASE_URL/api/v1/wallet" >/dev/null
+  python3 - "$TMP_DIR/wallet_bill.json" <<'PY'
+import json, sys
+bal = json.load(open(sys.argv[1]))["data"]["balanceVnd"]
+assert bal == 9_180_000, f"Unexpected post-bill balanceVnd: {bal}"
+PY
+
+  BILL_REP_CODE="$(curl -sS --max-time 20 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/bill_rep.json" -w '%{http_code}' \
+    -X POST -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -d '{"text":"Thanh toán tiền điện tháng này"}' \
+    "$BASE_URL/api/v1/conversations/$CONV_ID/messages")"
+  [[ "$BILL_REP_CODE" == "200" ]] || fail "Repeat PAY_BILL turn returned HTTP $BILL_REP_CODE"
+  python3 - "$TMP_DIR/bill_rep.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))["data"]
+assert d["outcome"] == "DECLINED" and d["reasonCode"] == "BILL_ALREADY_PAID", d
+PY
+  pass "M4 PAY_BILL confirm + 9180000 balance + BILL_ALREADY_PAID verified"
+
+  # 9. CINEMA_CHECKOUT Branch B -> PATCH qty 2->3 -> confirm (balance 8,910,000)
+  CIN_TURN_CODE="$(curl -sS --max-time 20 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/cin_turn.json" -w '%{http_code}' \
+    -X POST -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -d '{"text":"Đặt 2 vé xem phim dưới 400 nghìn"}' \
+    "$BASE_URL/api/v1/conversations/$CONV_ID/messages")"
+  [[ "$CIN_TURN_CODE" == "200" ]] || fail "CINEMA_CHECKOUT turn returned HTTP $CIN_TURN_CODE"
+  CIN_DRAFT_ID="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; assert d["outcome"]=="DRAFT_READY"; print(d["draftId"])' "$TMP_DIR/cin_turn.json")"
+  CIN_RESP_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["responseId"])' "$TMP_DIR/cin_turn.json")"
+
+  curl -sS --max-time 10 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/cin_draft.json" "$BASE_URL/api/v1/drafts/$CIN_DRAFT_ID" >/dev/null
+  TICKET_ITEM_ID="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; assert d["totalVnd"]==180000; print(d["operationDetails"]["items"][0]["itemId"])' "$TMP_DIR/cin_draft.json")"
+
+  PATCH_CODE="$(curl -sS --max-time 10 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/cin_patch.json" -w '%{http_code}' \
+    -X PATCH -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -d "{\"expectedVersion\":1,\"cartItems\":[{\"itemId\":\"$TICKET_ITEM_ID\",\"quantity\":3}]}" \
+    "$BASE_URL/api/v1/drafts/$CIN_DRAFT_ID")"
+  [[ "$PATCH_CODE" == "200" ]] || fail "CINEMA_CHECKOUT PATCH returned HTTP $PATCH_CODE"
+  python3 - "$TMP_DIR/cin_patch.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))["data"]
+assert d["version"] == 2 and d["totalVnd"] == 270_000, d
+PY
+
+  CIN_KEY="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+  CIN_CONF_CODE="$(curl -sS --max-time 15 -b "$TMP_DIR/cookies2.txt" -o /dev/null -w '%{http_code}' \
+    -X POST -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -H "Idempotency-Key: $CIN_KEY" \
+    -d "{\"expectedVersion\":2,\"demoPin\":\"$DEMO_PIN\"}" \
+    "$BASE_URL/api/v1/drafts/$CIN_DRAFT_ID/confirm")"
+  [[ "$CIN_CONF_CODE" == "200" ]] || fail "CINEMA_CHECKOUT confirm returned HTTP $CIN_CONF_CODE"
+
+  curl -sS --max-time 10 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/wallet_cin.json" "$BASE_URL/api/v1/wallet" >/dev/null
+  python3 - "$TMP_DIR/wallet_cin.json" <<'PY'
+import json, sys
+bal = json.load(open(sys.argv[1]))["data"]["balanceVnd"]
+assert bal == 8_910_000, f"Unexpected post-cinema balanceVnd: {bal}"
+PY
+  pass "M4 CINEMA_CHECKOUT Branch B + PATCH 270000 + confirm 8910000 verified"
+
+  # 10. Voice TTS (200 audio/mpeg + no-store) & stale draft response -> 409 SPEECH_SOURCE_STALE
+  BAL_TURN_CODE="$(curl -sS --max-time 20 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/bal_turn.json" -w '%{http_code}' \
+    -X POST -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -d '{"text":"Số dư ví còn bao nhiêu?"}' \
+    "$BASE_URL/api/v1/conversations/$CONV_ID/messages")"
+  [[ "$BAL_TURN_CODE" == "200" ]] || fail "Balance query turn returned HTTP $BAL_TURN_CODE"
+  BAL_RESP_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["responseId"])' "$TMP_DIR/bal_turn.json")"
+
+  TTS_HEADERS="$TMP_DIR/tts.hdr"
+  TTS_CODE="$(curl -sS --max-time 20 -b "$TMP_DIR/cookies2.txt" -D "$TTS_HEADERS" -o "$TMP_DIR/tts.mp3" -w '%{http_code}' \
+    -X POST -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -d "{\"responseId\":\"$BAL_RESP_ID\"}" \
+    "$BASE_URL/api/v1/voice/speech")"
+  [[ "$TTS_CODE" == "200" ]] || fail "POST /api/v1/voice/speech returned HTTP $TTS_CODE"
+  grep -qi '^content-type:.*audio/mpeg' "$TTS_HEADERS" || fail "TTS missing audio/mpeg content-type"
+  grep -qi '^cache-control:.*no-store' "$TTS_HEADERS" || fail "TTS missing Cache-Control: no-store"
+
+  TTS_STALE_CODE="$(curl -sS --max-time 15 -b "$TMP_DIR/cookies2.txt" -o "$TMP_DIR/tts_stale.json" -w '%{http_code}' \
+    -X POST -H "Origin: $BASE_URL" -H "X-TrustPay-Request: web" -H "Content-Type: application/json" \
+    -d "{\"responseId\":\"$CIN_RESP_ID\"}" \
+    "$BASE_URL/api/v1/voice/speech")"
+  [[ "$TTS_STALE_CODE" == "409" ]] || fail "Stale TTS returned HTTP $TTS_STALE_CODE (expected 409)"
+  python3 - "$TMP_DIR/tts_stale.json" <<'PY'
+import json, sys
+assert json.load(open(sys.argv[1]))["error"]["code"] == "SPEECH_SOURCE_STALE"
+PY
+  pass "M4 Voice TTS 200 audio/mpeg & 409 SPEECH_SOURCE_STALE verified"
 fi
 
 echo "=== All HTTPS smoke checks PASSED ==="

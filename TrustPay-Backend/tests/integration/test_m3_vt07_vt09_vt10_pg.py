@@ -40,7 +40,7 @@ def _settings(db_url: str) -> Settings:
         cookie_secure=True,
         expose_openapi=False,
         enable_internal_readyz=True,
-        expected_alembic_revision="0002_m2_protected_transfer",
+        expected_alembic_revision="0003_m4_cart_items_grants",
         public_confirm_enabled=True,
         mandate_hmac_key="m3-concurrency-test-hmac-key-32-bytes!!",
         session_rate_limit_max=100,
