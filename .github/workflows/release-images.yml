@@ -109,16 +109,22 @@ jobs:
           docker run --rm --entrypoint sh "$IMAGE" -c 'test -f /app/server.js && test -f /app/THIRD_PARTY_NOTICES.md'
 
       - name: Publish immutable digest summary
+        env:
+          SHA_TAG: ${{ steps.meta.outputs.sha_tag }}
+          BACKEND_REPO: ${{ steps.meta.outputs.backend_repo }}
+          BACKEND_DIGEST: ${{ steps.build_backend.outputs.digest }}
+          FRONTEND_REPO: ${{ steps.meta.outputs.frontend_repo }}
+          FRONTEND_DIGEST: ${{ steps.build_frontend.outputs.digest }}
         run: |
           {
-            echo "### TrustPay Release Images (${{ steps.meta.outputs.sha_tag }})"
-            if [ "${{ env.SHOULD_PUSH }}" = "true" ]; then
-              echo "- Published to GHCR private (`linux/amd64`). Pin these exact digests in \`release.env\`:"
-              echo '```dotenv'
-              echo "BACKEND_IMAGE=${{ steps.meta.outputs.backend_repo }}@${{ steps.build_backend.outputs.digest }}"
-              echo "FRONTEND_IMAGE=${{ steps.meta.outputs.frontend_repo }}@${{ steps.build_frontend.outputs.digest }}"
-              echo '```'
+            printf '### TrustPay Release Images (%s)\n' "$SHA_TAG"
+            if [ "$SHOULD_PUSH" = "true" ]; then
+              printf '%s\n' '- Published to GHCR private (`linux/amd64`). Pin these exact digests in `release.env`:'
+              printf '%s\n' '```dotenv'
+              printf 'BACKEND_IMAGE=%s@%s\n' "$BACKEND_REPO" "$BACKEND_DIGEST"
+              printf 'FRONTEND_IMAGE=%s@%s\n' "$FRONTEND_REPO" "$FRONTEND_DIGEST"
+              printf '%s\n' '```'
             else
-              echo "- Dry-run verification passed (\`publish=false\`). Re-run with \`publish=true\` to push to GHCR and obtain `@sha256:\` digests."
+              printf '%s\n' '- Dry-run verification passed (`publish=false`). Re-run with `publish=true` to push to GHCR and obtain `@sha256:` digests.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
