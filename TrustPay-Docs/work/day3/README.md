@@ -1,7 +1,7 @@
 # Day 3 — Chuyển tiền có bảo vệ (M2 — Protected Transfer)
 
 **Ngày:** 26/11/2026 (UTC+7) · **Mốc kế hoạch:** M2 — Protected transfer  
-**Trạng thái:** **M2 Local Code & E2E Passed (3/4 tiêu chí cục bộ đạt · Chờ Operator chạy GHCR + EC2 rollout cho M2-06 Smoke HTTPS)** — đã hoàn tất `M2-01`–`M2-05` trên PostgreSQL 16.11 và Next.js live (`NEXT_PUBLIC_MOCK_API=false`); cấu hình `M2-06` (`0002_m2_protected_transfer`, `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=false`) đã sẵn sàng.
+**Trạng thái:** **M2 — Passed (4/4 tiêu chí ra mốc đạt, Go sang M3 — AgentShield Hardening)** — hoàn tất `M2-01`–`M2-06`; đã smoke HTTPS thành công trên `https://trustpay.duckdns.org` với `TRUSTPAY_PROVIDER_MODE=mock` và `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=false`.
 
 [Hướng dẫn nhật ký công việc](../README.md) · [Nhật ký Day 2 (M1)](../day2/README.md) · [Danh mục TrustPay Docs](../../README.md) · [Master Timeline](../../14.%20Master%20timelines.md) · [Staffing Plan](../../15.%20Resource%20%26%20Staffing%20Plan.md) · [Deployment Infrastructure](../../09.%20Deployment%20infrastructure.md)
 
@@ -41,9 +41,9 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md) và [Staffing P
   - **Đầu ra:** Bộ test Playwright (`TrustPay-Frontend/e2e/m2-protected-transfer.spec.ts`) chạy trên stack thật (`NEXT_PUBLIC_MOCK_API=false` + FastAPI + PG 16.11 + Mock Provider): `E2E-01` (Start demo → kiểm ví 10.000.000 VND + Reset thu hồi phiên) và `E2E-02` (Chat chuyển tiền → chọn `Minh` → xác nhận chưa debit trước confirm → nhập PIN → nhận 1 receipt & số dư giảm còn `9.800.000 đ`).
   - **Điều kiện xong:** `E2E-01` và `E2E-02` pass `2/2` (`2.3s`).
 
-- [ ] **M2-06 · Publish GHCR Images & Smoke HTTPS sớm trên AWS EC2 (`trustpay.duckdns.org`) — A.** [Chi tiết M2-06](M2-06.md)
-  - **Đầu ra:** Chạy `.github/workflows/release-images.yml` (`publish=true`) lấy `@sha256:` digests; trên EC2 chạy `preflight-ec2.sh`, `bootstrap-db-roles.sh`, pull theo digest với PAT `read:packages`, chạy `migrate`, nâng `TRUSTPAY_EXPECTED_ALEMBIC_REVISION=0002_m2_protected_transfer` (giữ `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=false`), bật stack và mở `WebIngress=enabled`; chạy `smoke-https.sh trustpay.duckdns.org`.
-  - **Điều kiện xong:** TLS hợp lệ, cookie `__Host-trustpay_sid` + CSRF + 404 route nội bộ (`/readyz`, `/docs`, `/arena/runs`) pass từ mạng ngoài; confirm công khai trả `503 API_UNAVAILABLE` cho tới khi qua Gate M3. *(Cấu hình Compose/`.env.example`/smoke script đã cập nhật sẵn sàng; chờ operator rollout GHCR/EC2.)*
+- [x] **M2-06 · Publish GHCR Images & Smoke HTTPS sớm trên AWS EC2 (`trustpay.duckdns.org`) — A.** [Chi tiết M2-06](M2-06.md)
+  - **Đầu ra:** Đã publish GHCR `linux/amd64` digests (`backend@sha256:6e1b56d6...`, `frontend@sha256:256797ad...`), cấu hình secrets/roles/migration `0002_m2_protected_transfer` trên EC2, bật `WebIngress=enabled`, Caddy cấp chứng chỉ Let's Encrypt cho `trustpay.duckdns.org` và chạy `smoke-https.sh trustpay.duckdns.org`.
+  - **Điều kiện xong:** `smoke-https.sh` pass 100% (`200 /healthz`, 404 internal/Arena, 403 CSRF, `__Host-trustpay_sid`, reset `401`/`200`); `DRAFT_READY` hoạt động live và confirm công khai trả `503 API_UNAVAILABLE` cho tới khi qua Gate M3.
 
 ---
 
@@ -54,7 +54,7 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md) và [Staffing P
 | 1 | Một giao dịch chuyển tiền hợp lệ qua HTTP/PostgreSQL tạo đúng 1 receipt, debit = credit | `pytest` integration `VT-02` + `E2E-02` trên PostgreSQL 16 thật | **Đạt** (`pytest` 24/24 + `E2E-02` pass) |
 | 2 | Không debit trước confirm và không ghi nếu thiếu quyền/sai PIN/sai version | `pytest` integration `VT-03` kiểm số dư & bảng `ledger_entries` sau từ chối | **Đạt** (`VT-03` + DB-05 trigger pass) |
 | 3 | Frontend nối live API (`NEXT_PUBLIC_MOCK_API=false`) chạy được `E2E-01` & `E2E-02` | Playwright E2E log + kiểm tra zero optimistic debit | **Đạt** (`E2E-01` & `E2E-02` 2/2 pass) |
-| 4 | Smoke HTTPS sớm trên EC2 (`trustpay.duckdns.org`) qua cổng bảo mật cơ bản | `smoke-https.sh` pass (`200 /healthz`, 404 internal/Arena, 403 CSRF, `__Host-` cookie) | Chưa chạy (chờ operator rollout GHCR/EC2) |
+| 4 | Smoke HTTPS sớm trên EC2 (`trustpay.duckdns.org`) qua cổng bảo mật cơ bản | `smoke-https.sh` pass (`200 /healthz`, 404 internal/Arena, 403 CSRF, `__Host-` cookie) | **Đạt** (`smoke-https.sh` pass + confirm gate `503`) |
 
 ---
 
