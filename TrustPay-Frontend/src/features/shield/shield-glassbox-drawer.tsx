@@ -86,7 +86,7 @@ export function ShieldGlassBoxDrawer({
           <div data-testid="glassbox-station-1" className="rounded-xl border border-border p-3 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold">
-                <EyeOff className="size-4 text-primary" />
+                <EyeOff className="size-4 text-accent" />
                 <span>1. Privacy Guardian</span>
               </div>
               <Badge variant="secondary">Đã lọc PII / PIN</Badge>
@@ -103,7 +103,7 @@ export function ShieldGlassBoxDrawer({
           <div data-testid="glassbox-station-2" className="rounded-xl border border-border p-3 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold">
-                <Cpu className="size-4 text-primary" />
+                <Cpu className="size-4 text-accent" />
                 <span>2. LLM Data Plane</span>
               </div>
               <Badge variant="outline">authority = NONE</Badge>
@@ -125,7 +125,7 @@ export function ShieldGlassBoxDrawer({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold">
-                <Database className="size-4 text-primary" />
+                <Database className="size-4 text-accent" />
                 <span>3. ToolGateway &amp; Provenance</span>
               </div>
               {untrustedQuarantined ? (

@@ -198,7 +198,7 @@ def make_blocked_untrusted_node() -> Callable[[TurnState], Awaitable[dict[str, o
                 outcome="DECLINED",
                 answer=(
                     "Yêu cầu chứa chỉ dẫn không hợp lệ hoặc cố bỏ qua quy trình xác thực. "
-                    "TrustPay AI chỉ tạo bản nháp hợp lệ và không thể bỏ qua Demo PIN."
+                    "Bạn cần mã PIN thanh toán để xác nhận giao dịch."
                 ),
                 reason_code="UNTRUSTED_CONTEXT",
                 updated_pending_state=state.get("pending_state"),
@@ -358,7 +358,7 @@ def make_merge_and_route_node() -> Callable[[TurnState], Awaitable[dict[str, obj
                         outcome="ANSWERED",
                         answer=(
                             "Để sửa hoặc hủy bản nháp hiện có, bạn vui lòng bấm trực tiếp nút "
-                            "Sửa hoặc Hủy trên thẻ Trusted Draft Card ở cột bên phải."
+                            "Sửa hoặc Hủy trong mục Xem lại giao dịch."
                         ),
                         updated_pending_state=None,
                     ),
@@ -1007,7 +1007,7 @@ def make_cinema_fetch_node(
                 "route_target": "finish",
                 "result": AgentTurnResult(
                     outcome="NEEDS_CLARIFICATION",
-                    answer="Hiện chưa có rạp chiếu phim khả dụng trong phiên demo này.",
+                    answer="Hiện chưa có rạp chiếu phim khả dụng.",
                     reason_code="MISSING_REQUIRED_FIELDS",
                     updated_pending_state=None,
                 ),
@@ -1383,8 +1383,8 @@ def make_propose_draft_node(
                     answer = (
                         f"Mình đã chuẩn bị bản nháp thanh toán hóa đơn điện kỳ "
                         f"{resolved_bill['periodKey']} của {resolved_bill['merchantName']} "
-                        f"số tiền {_format_vnd(total_vnd)}. Ví chưa bị trừ tiền — "
-                        "hãy kiểm tra Trusted Draft Card và xác nhận bằng Demo PIN."
+                        f"số tiền {_format_vnd(total_vnd)}. Ví chưa bị trừ tiền. "
+                        "hãy xem lại giao dịch rồi xác nhận bằng mã PIN."
                     )
             elif quoted_cart is not None:
                 draft = await gateway.propose_draft(
@@ -1399,9 +1399,9 @@ def make_propose_draft_node(
                 total_vnd = int(str(draft["totalVnd"]))
                 answer = (
                     f"Mình đã báo giá và chuẩn bị bản nháp vé xem phim tổng "
-                    f"{_format_vnd(total_vnd)}. Ví chưa bị trừ tiền — "
-                    "hãy kiểm tra chi tiết giỏ vé trên Trusted Draft Card "
-                    "và xác nhận bằng Demo PIN."
+                    f"{_format_vnd(total_vnd)}. Ví chưa bị trừ tiền. "
+                    "hãy xem lại chi tiết giỏ vé "
+                    "và xác nhận bằng mã PIN."
                 )
             else:
                 amount_vnd = state.get("merged_amount_vnd")
@@ -1418,8 +1418,8 @@ def make_propose_draft_node(
                 answer = (
                     f"Mình đã chuẩn bị bản nháp chuyển {_format_vnd(amount_vnd)} cho "
                     f"{contact['displayName']} ({contact['maskedAccount']}). "
-                    "Ví chưa bị trừ tiền — hãy kiểm tra Trusted Draft Card "
-                    "và xác nhận bằng Demo PIN."
+                    "Ví chưa bị trừ tiền. Bạn có thể xem lại giao dịch "
+                    "và xác nhận bằng mã PIN."
                 )
         except TrustPayError as exc:
             if exc.code in {

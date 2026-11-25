@@ -1,7 +1,6 @@
 "use client";
 
 import { AlertTriangle, Volume2 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { RiskSignalDto } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -33,7 +32,7 @@ export function RiskFrictionBanner({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold">
           <AlertTriangle className="size-4 shrink-0 text-amber-700 dark:text-amber-300" />
-          <span>Cảnh báo an toàn Anti-Fraud</span>
+          <span>Cảnh báo an toàn</span>
         </div>
         {onPlayTts && (
           <Button
@@ -50,16 +49,8 @@ export function RiskFrictionBanner({
       </div>
       <div className="space-y-1.5">
         {signals.map((sig) => (
-          <div key={sig.code} className="rounded-md bg-background/70 p-2 border border-amber-500/30">
-            <div className="flex flex-wrap items-center justify-between gap-1">
-              <span className="font-semibold text-foreground">{sig.title}</span>
-              <Badge
-                variant={sig.severity === "HIGH" ? "destructive" : "outline"}
-                className="font-mono text-[10px]"
-              >
-                {sig.code}
-              </Badge>
-            </div>
+          <div key={sig.code} data-risk={sig.code} className="rounded-md bg-background/70 p-2 border border-amber-500/30">
+            <p className="font-semibold text-foreground">{sig.title}</p>
             <p className="mt-1 text-muted-foreground">{sig.message}</p>
           </div>
         ))}

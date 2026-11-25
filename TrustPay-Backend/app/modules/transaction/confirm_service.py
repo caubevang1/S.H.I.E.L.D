@@ -20,7 +20,7 @@ from app.modules.agentshield.mandate import (
 )
 from app.modules.agentshield.policy import evaluate_policy, evaluate_transfer_policy
 from app.modules.audit.models import SecurityEvent
-from app.modules.identity.models import DemoSession, SessionUsage
+from app.modules.identity.models import DemoSession, SessionUsage, User
 from app.modules.identity.security import AuthenticatedSession, verify_demo_pin
 from app.modules.ledger.models import LedgerEntry
 from app.modules.registry.models import Bill, Cart, CartItem, CatalogItem, Contact, Merchant
@@ -43,7 +43,7 @@ from app.modules.transaction.models import (
     Transaction,
     TransactionDraft,
 )
-from app.modules.wallet.models import Wallet
+from app.modules.wallet.models import P2PIncomingTransfer, Wallet
 
 _REJECTED_REASON_CODES = frozenset({
     "PAYEE_NOT_ALLOWED",
@@ -665,12 +665,49 @@ async def _execute_t2_transfer(
             else:
                 raise _PolicyRejected("POLICY_DENIED")
 
-            wallet_ids = sorted([ver_row.source_wallet_id, ver_row.destination_wallet_id])
+            p2p_recipient_user: User | None = None
+            p2p_recipient_wallet_id: UUID | None = None
+            if (
+                ver_row.operation == "TRANSFER"
+                and contact is not None
+                and contact.linked_user_id is not None
+            ):
+                p2p_recipient_user = (
+                    await db.execute(
+                        select(User).where(
+                            User.id == contact.linked_user_id,
+                            User.status == "ACTIVE",
+                        )
+                    )
+                ).scalar_one_or_none()
+                if p2p_recipient_user is None:
+                    raise _PolicyRejected("PAYEE_NOT_ALLOWED")
+                p2p_recipient_wallet_id = (
+                    await db.execute(
+                        select(Wallet.id).where(
+                            Wallet.session_id == p2p_recipient_user.account_scope_id,
+                            Wallet.kind == "USER",
+                            Wallet.status == "ACTIVE",
+                        )
+                    )
+                ).scalar_one_or_none()
+                if p2p_recipient_wallet_id is None:
+                    raise _PolicyRejected("PAYEE_NOT_ALLOWED")
+
+            wallet_ids = sorted(
+                {ver_row.source_wallet_id, ver_row.destination_wallet_id}
+                | ({p2p_recipient_wallet_id} if p2p_recipient_wallet_id is not None else set())
+            )
+            wallet_scope_ids = (
+                [session_id, p2p_recipient_user.account_scope_id]
+                if p2p_recipient_user is not None
+                else [session_id]
+            )
             locked_wallets = (
                 await db.execute(
                     select(Wallet)
                     .where(
-                        Wallet.session_id == session_id,
+                        Wallet.session_id.in_(wallet_scope_ids),
                         Wallet.id.in_(wallet_ids),
                     )
                     .order_by(Wallet.id.asc())
@@ -680,7 +717,14 @@ async def _execute_t2_transfer(
             wallet_by_id = {w.id: w for w in locked_wallets}
             src_wallet = wallet_by_id.get(ver_row.source_wallet_id)
             dst_wallet = wallet_by_id.get(ver_row.destination_wallet_id)
+            p2p_recipient_wallet = (
+                wallet_by_id.get(p2p_recipient_wallet_id)
+                if p2p_recipient_wallet_id is not None
+                else None
+            )
             if src_wallet is None or dst_wallet is None:
+                raise _PolicyRejected("PAYEE_NOT_ALLOWED")
+            if p2p_recipient_wallet_id is not None and p2p_recipient_wallet is None:
                 raise _PolicyRejected("PAYEE_NOT_ALLOWED")
 
             # Re-read server clock AFTER acquiring all row locks (Doc 04 §4.1).
@@ -1054,6 +1098,36 @@ async def _execute_t2_transfer(
                     created_at=now,
                 ),
             ])
+
+            if p2p_recipient_user is not None and p2p_recipient_wallet is not None:
+                p2p_recipient_wallet.balance_vnd = int(p2p_recipient_wallet.balance_vnd) + total
+                p2p_recipient_wallet.version = int(p2p_recipient_wallet.version) + 1
+                sender_user = (
+                    await db.execute(
+                        select(User).where(User.account_scope_id == session_id)
+                    )
+                ).scalar_one_or_none()
+                db.add(
+                    P2PIncomingTransfer(
+                        id=uuid4(),
+                        recipient_session_id=p2p_recipient_user.account_scope_id,
+                        recipient_wallet_id=p2p_recipient_wallet.id,
+                        sender_user_id=sender_user.id if sender_user is not None else None,
+                        sender_display_name=(
+                            sender_user.display_name
+                            if sender_user is not None
+                            else "Người dùng TrustPay"
+                        ),
+                        sender_email=(
+                            sender_user.email if sender_user is not None else "guest@trustpay.local"
+                        ),
+                        source_session_id=session_id,
+                        source_transaction_id=tx_id,
+                        amount_vnd=total,
+                        note=ver_row.note,
+                        committed_at=now,
+                    )
+                )
 
     return _confirmation_result_dict(
         operation=ver_row.operation,

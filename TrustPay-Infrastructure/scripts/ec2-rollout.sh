@@ -143,7 +143,7 @@ upsert_env "BACKEND_IMAGE" "${BACKEND_IMAGE_REF}"
 upsert_env "FRONTEND_IMAGE" "${FRONTEND_IMAGE_REF}"
 upsert_env "TRUSTPAY_ENABLE_INTERNAL_READYZ" "true"
 upsert_env "TRUSTPAY_PUBLIC_CONFIRM_ENABLED" "true"
-upsert_env "TRUSTPAY_EXPECTED_ALEMBIC_REVISION" "0003_m4_cart_items_grants"
+upsert_env "TRUSTPAY_EXPECTED_ALEMBIC_REVISION" "0005_daily_assistant_usage"
 
 if [[ "${ENABLE_LIVE}" == "true" ]]; then
   upsert_env "TRUSTPAY_PROVIDER_MODE" "live"

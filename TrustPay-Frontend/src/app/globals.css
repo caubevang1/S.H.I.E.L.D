@@ -39,6 +39,7 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-success: var(--success);
   --color-warning: var(--warning);
   --color-security-dark: var(--security-dark);
   --radius-sm: calc(var(--radius) * 0.6);
@@ -48,82 +49,106 @@
   --radius-2xl: calc(var(--radius) * 1.8);
 }
 
+
 :root {
-  --background: #F5F7F8;
-  --foreground: #172B29;
-  --card: #FFFFFF;
-  --card-foreground: #172B29;
-  --popover: #FFFFFF;
-  --popover-foreground: #172B29;
-  --primary: #103D35;
-  --primary-foreground: #FFFFFF;
-  --secondary: #EAF0EE;
-  --secondary-foreground: #172B29;
-  --muted: #EDF2F0;
-  --muted-foreground: #536762;
-  --accent: #087F5B;
-  --accent-foreground: #FFFFFF;
-  --destructive: #B42318;
-  --warning: #92400E;
+  --background: #f4f5f6;
+  --foreground: #131517;
+  --card: #ffffff;
+  --card-foreground: #131517;
+  --popover: #ffffff;
+  --popover-foreground: #131517;
+  --primary: #cc62d5;
+  --primary-foreground: #131517;
+  --secondary: #f7ebfb;
+  --secondary-foreground: #8b2d9b;
+  --muted: #eceef0;
+  --muted-foreground: #5d6268;
+  --accent: #8b2d9b;
+  --accent-foreground: #ffffff;
+  --destructive: #a92d3b;
+  --warning: #875216;
+  --success: #176346;
   --security-dark: #101820;
-  --border: #DCE5E2;
-  --input: #DCE5E2;
-  --ring: #087F5B;
-  --chart-1: #103D35;
-  --chart-2: #087F5B;
-  --chart-3: #92400E;
-  --chart-4: #B42318;
-  --chart-5: #536762;
+  --border: #b3b5b7;
+  --input: #737577;
+  --ring: #8b2d9b;
+  --chart-1: #8b2d9b;
+  --chart-2: #176346;
+  --chart-3: #875216;
+  --chart-4: #a92d3b;
+  --chart-5: #5d6268;
   --radius: 0.75rem;
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #172B29;
-  --sidebar-primary: #103D35;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #EDF2F0;
-  --sidebar-accent-foreground: #103D35;
-  --sidebar-border: #DCE5E2;
-  --sidebar-ring: #087F5B;
+  --sidebar: #fff;
+  --sidebar-foreground: #131517;
+  --sidebar-primary: #cc62d5;
+  --sidebar-primary-foreground: #131517;
+  --sidebar-accent: #f7ebfb;
+  --sidebar-accent-foreground: #8b2d9b;
+  --sidebar-border: #b3b5b7;
+  --sidebar-ring: #8b2d9b;
+  --tab-bar-height: calc(4.125rem + env(safe-area-inset-bottom, 0px));
+  --keyboard-inset: 0px;
 }
 
 .dark {
-  --background: #0D1615;
-  --foreground: #E8F0EE;
-  --card: #13211F;
-  --card-foreground: #E8F0EE;
-  --popover: #13211F;
-  --popover-foreground: #E8F0EE;
-  --primary: #2BB88C;
-  --primary-foreground: #0A1B18;
-  --secondary: #1B2D2A;
-  --secondary-foreground: #E8F0EE;
-  --muted: #1B2D2A;
-  --muted-foreground: #9BB0AA;
-  --accent: #139A70;
-  --accent-foreground: #FFFFFF;
-  --destructive: #F97066;
-  --warning: #F59E0B;
-  --security-dark: #101820;
-  --border: rgba(220, 229, 226, 0.14);
-  --input: rgba(220, 229, 226, 0.18);
-  --ring: #2BB88C;
-  --sidebar: #111D1B;
-  --sidebar-foreground: #E8F0EE;
-  --sidebar-primary: #2BB88C;
-  --sidebar-primary-foreground: #0A1B18;
-  --sidebar-accent: #1B2D2A;
-  --sidebar-accent-foreground: #E8F0EE;
-  --sidebar-border: rgba(220, 229, 226, 0.14);
-  --sidebar-ring: #2BB88C;
+  --background: #151318;
+  --foreground: #f6f1f7;
+  --card: #211d25;
+  --card-foreground: #f6f1f7;
+  --popover: #211d25;
+  --popover-foreground: #f6f1f7;
+  --primary: #e48cee;
+  --primary-foreground: #221225;
+  --secondary: #37243d;
+  --secondary-foreground: #f0aef4;
+  --muted: #2b2630;
+  --muted-foreground: #c2b9c6;
+  --accent: #efb2f5;
+  --accent-foreground: #28142c;
+  --destructive: #ff9ca6;
+  --warning: #f4c17d;
+  --success: #82dbb3;
+  --border: #544b5a;
+  --input: #93889a;
+  --ring: #efb2f5;
+  --sidebar: #211d25;
+  --sidebar-foreground: #f6f1f7;
+  --sidebar-primary: #e48cee;
+  --sidebar-primary-foreground: #221225;
+  --sidebar-accent: #37243d;
+  --sidebar-accent-foreground: #f0aef4;
+  --sidebar-border: #544b5a;
+  --sidebar-ring: #efb2f5;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
+
   body {
     @apply bg-background text-foreground;
   }
+
   html {
     @apply font-sans;
+  }
+}
+
+@media (width < 768px) {
+  :root[data-keyboard-open] {
+    --tab-bar-height: 0px;
+  }
+
+  :root[data-keyboard-open] .app-tab-bar {
+    display: none;
+  }
+
+  .assistant-workspace {
+    padding-bottom: var(--assistant-dock-height, 6rem);
+  }
+
+  .assistant-dock {
+    bottom: max(var(--tab-bar-height), var(--keyboard-inset));
   }
 }

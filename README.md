@@ -1,14 +1,32 @@
 # TrustPay AI & AgentShield
 
-> **AI hỗ trợ con người giao dịch. AgentShield bảo vệ AI và quyền kiểm soát tài chính của con người.**
+TrustPay là ví mô phỏng có trợ lý tài chính bằng tiếng Việt. Người dùng đăng ký bằng email, tự đặt mã PIN rồi dùng chữ hoặc giọng nói để chuyển tiền, thanh toán hóa đơn và lập kế hoạch chi tiêu. Số dư, danh bạ và lịch sử được lưu theo tài khoản. Giao dịch giữa hai tài khoản TrustPay cập nhật cả hai ví mô phỏng.
 
-Prototype trợ lý giao dịch tài chính tiếng Việt (chat + voice push-to-talk) dự thi **MoMo Tech Contest 2026** (track chính **AI Assistant**, lĩnh vực bổ trợ **Cybersecurity**). Toàn bộ ví, VND, danh bạ, hóa đơn và merchant là dữ liệu mô phỏng trong sandbox; **không kết nối tiền thật, tài khoản thật hoặc API thanh toán của MoMo/ngân hàng**.
+- Ứng dụng mở tại `/` và yêu cầu đăng nhập. Các thao tác nằm trong Trang chủ, Trợ lý AI, Giao dịch và Cài đặt.
+- Tiền, hóa đơn và dịch vụ là dữ liệu mô phỏng. Phạm vi triển khai của repo là ví sandbox độc lập với MoMo và ngân hàng.
+- Kịch bản tự trình diễn nằm trong [hướng dẫn kiểm thử thủ công](TrustPay-Docs/guides/MANUAL_TEST_SCENARIOS.md). Báo cáo kỹ thuật mở trực tiếp tại `/reports/arena` và `/reports/evaluation`.
 
-## Trạng thái dự án (25/11/2026)
+## Chạy cục bộ
 
-- **Tài liệu thiết kế (01–15):** Hoàn thiện 15/15 tài liệu tại [`TrustPay-Docs/`](TrustPay-Docs/README.md).
-- **Mốc M0 — Scope & PoC:** Đạt 6/6 tiêu chí PoC cục bộ (xem [Biên bản chốt M0-08](TrustPay-Docs/work/day1/M0-08.md) và [Kết quả PoC Day 1](TrustPay-Docs/work/day1/poc-results.md)).
-- **Giai đoạn hiện tại:** Chuyển sang **M1 — Foundations** (25/11–02/12/2026; hạn nộp trước **21:00 ngày 03/12/2026, UTC+7**).
+Từ thư mục gốc, chạy PostgreSQL và chuẩn bị schema.
+
+```bash
+docker compose -f TrustPay-Infrastructure/compose.local.yml up -d --wait
+cd TrustPay-Backend
+uv sync --locked
+TRUSTPAY_MIGRATION_DATABASE_URL=postgresql+psycopg://trustpay_migrator:local_migrator_dev@127.0.0.1:5432/trustpay_local uv run alembic upgrade head
+TRUSTPAY_DATABASE_URL=postgresql+psycopg://trustpay_runtime:local_runtime_dev@127.0.0.1:5432/trustpay_local uv run uvicorn app.main:app --port 8000
+```
+
+Trong terminal khác, chạy web bằng Node 22 và pnpm 10.22.0.
+
+```bash
+cd TrustPay-Frontend
+pnpm install --frozen-lockfile
+pnpm dev --hostname localhost
+```
+
+Mở [http://localhost:3000/register](http://localhost:3000/register). Cấu hình backend cục bộ mặc định dùng provider mô phỏng để chạy độc lập. Đặt `TRUSTPAY_PROVIDER_MODE=live` và cấp khóa Gemini, Azure Speech qua môi trường hoặc secret mount để sử dụng nhận dạng ý định và giọng nói từ các nhà cung cấp. [Hướng dẫn triển khai HTTPS](TrustPay-Docs/09.%20Deployment%20infrastructure.md)
 
 ## Bản đồ thư mục Monorepo
 
@@ -24,6 +42,6 @@ Prototype trợ lý giao dịch tài chính tiếng Việt (chat + voice push-to
 
 ## Ba ranh giới không được nới
 
-1. **Chat/voice không cấp quyền ghi tiền:** AI chỉ đọc, báo giá và đề xuất draft qua `ToolGateway`; chỉ xác nhận tường minh trên **Trusted Draft Card** kèm Demo PIN và kiểm soát cuối của **AgentShield** mới được ghi sổ.
+1. **Chat/voice không cấp quyền ghi tiền:** AI chỉ đọc, báo giá và đề xuất draft qua `ToolGateway`; chỉ xác nhận tường minh trên thẻ xác nhận kèm mã PIN thanh toán và kiểm soát cuối của **AgentShield** mới được ghi sổ.
 2. **Mất phản hồi confirm thì tra cứu, không tự gửi lại lệnh:** Chỉ đọc `GET /api/v1/transactions/{id}` hoặc `GET /api/v1/confirmations/status?operation=<OPERATION>` với `Idempotency-Key` cũ.
 3. **Security Arena chỉ chạy cục bộ sau khi chứng minh cách ly:** Không triển khai runner hay toggle Shield OFF lên web; dashboard chỉ đọc artifact tĩnh đã làm sạch `arena-report.v1.json`.

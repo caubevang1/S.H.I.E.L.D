@@ -145,7 +145,7 @@ async def test_vt11_correlation_chain_and_zero_canary_leak() -> None:
             cookie_secure=True,
             expose_openapi=False,
             enable_internal_readyz=True,
-            expected_alembic_revision="0003_m4_cart_items_grants",
+            expected_alembic_revision="0005_daily_assistant_usage",
             public_confirm_enabled=True,
             seed_profile="STANDARD_10M",
             demo_pin=canary_pin,
@@ -327,7 +327,7 @@ async def test_vt12_zero_db_locks_held_during_llm_inference() -> None:
             cookie_secure=True,
             expose_openapi=False,
             enable_internal_readyz=True,
-            expected_alembic_revision="0003_m4_cart_items_grants",
+            expected_alembic_revision="0005_daily_assistant_usage",
             public_confirm_enabled=True,
             mandate_hmac_key="m3-vt12-lock-check-hmac-key-32-bytes!!",
         )

@@ -10,6 +10,7 @@ from app.modules.registry.service import normalize_vietnamese_name
 from app.modules.wallet.models import Wallet
 
 SEED_PROFILE_OPENING_BALANCES: dict[str, int] = {
+    "PRODUCTION_5M": 5_000_000,
     "STEWARD_3M2": 3_200_000,
     "STANDARD_10M": 10_000_000,
 }
@@ -20,7 +21,7 @@ async def seed_demo_session(
     *,
     session_id: UUID,
     now: datetime,
-    seed_profile: Literal["STEWARD_3M2", "STANDARD_10M"] | str = "STEWARD_3M2",
+    seed_profile: Literal["PRODUCTION_5M", "STEWARD_3M2", "STANDARD_10M"] | str = "STEWARD_3M2",
 ) -> None:
     """Populate isolated sandbox fixtures inside the session creation transaction."""
     opening_balance_vnd = SEED_PROFILE_OPENING_BALANCES.get(seed_profile, 3_200_000)

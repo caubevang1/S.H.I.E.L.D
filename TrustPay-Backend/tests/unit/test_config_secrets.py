@@ -103,7 +103,7 @@ def test_m2_defaults_and_public_confirm_gate_env(
     monkeypatch.delenv("TRUSTPAY_EXPECTED_ALEMBIC_REVISION", raising=False)
 
     default_settings = Settings(secrets_dir=str(tmp_path))
-    assert default_settings.expected_alembic_revision == "0003_m4_cart_items_grants"
+    assert default_settings.expected_alembic_revision == "0005_daily_assistant_usage"
     assert default_settings.public_confirm_enabled is True
 
     monkeypatch.setenv("TRUSTPAY_PUBLIC_CONFIRM_ENABLED", "false")

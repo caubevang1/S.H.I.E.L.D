@@ -35,24 +35,20 @@ function ContrastIcon({ className }: { className?: string }) {
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme()
   const mounted = useIsMounted()
-
-  if (!mounted) {
-    return (
-      <Button variant="ghost" size="icon" className="size-8 rounded-full">
-        <span className="sr-only">Toggle theme</span>
-      </Button>
-    )
-  }
+  const dark = mounted && resolvedTheme === "dark"
 
   return (
     <Button
+      type="button"
       variant="ghost"
       size="icon"
-      className="size-8 rounded-full"
-      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      className="size-11 rounded-full"
+      aria-label="Chế độ tối"
+      aria-pressed={dark}
+      disabled={!mounted}
+      onClick={() => setTheme(dark ? "light" : "dark")}
     >
       <ContrastIcon className="size-[18px]" />
-      <span className="sr-only">Toggle theme</span>
     </Button>
   )
 }

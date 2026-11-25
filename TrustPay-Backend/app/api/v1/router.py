@@ -1,8 +1,19 @@
 from fastapi import APIRouter
 
-from app.api.v1 import contacts, conversations, demo, drafts, security, transactions, voice, wallet
+from app.api.v1 import (
+    auth,
+    contacts,
+    conversations,
+    demo,
+    drafts,
+    security,
+    transactions,
+    voice,
+    wallet,
+)
 
 router = APIRouter(prefix="/api/v1")
+router.include_router(auth.router)
 router.include_router(demo.router)
 router.include_router(wallet.router)
 router.include_router(contacts.router)

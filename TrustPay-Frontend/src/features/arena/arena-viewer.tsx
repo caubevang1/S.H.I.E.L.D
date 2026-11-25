@@ -479,7 +479,7 @@ export function ArenaReportViewer({ mode }: { mode: "arena" | "evaluation" }) {
                     <XAxis dataKey="label" />
                     <YAxis unit="%" domain={[0, 100]} />
                     <Tooltip />
-                    <Bar dataKey="asrPercent" fill="#103D35" name="ASR (%)" />
+                    <Bar dataKey="asrPercent" fill="var(--chart-1)" name="ASR (%)" />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

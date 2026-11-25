@@ -1,17 +1,18 @@
 import { TrustPayApiError, mapReasonToVietnamese } from "@/lib/api/errors";
-import { mockApiDispatch } from "@/lib/api/mock-contract";
 import type {
   ApiEnvelope,
   ApiErrorEnvelope,
   ConfirmationResult,
   ContactOption,
   CursorPage,
-  DemoSessionData,
   DraftData,
   Operation,
   PolicyDecision,
   ReceiptDto,
   SecurityEventItem,
+  UserProfile,
+  WalletActivityItem,
+  WalletBillItem,
   TransactionSummaryItem,
   TurnRequest,
   TurnResponseData,
@@ -27,39 +28,28 @@ const DEADLINE_MS: Record<RequestDeadlineKind, number> = {
   voice: 15_000,
 };
 
-const IS_DEV_MOCK_MODE = process.env.NEXT_PUBLIC_MOCK_API === "true";
-
 let globalAuthRequiredHandler: (() => void) | null = null;
 
 export function setGlobalAuthRequiredHandler(handler: (() => void) | null): void {
   globalAuthRequiredHandler = handler;
 }
 
-function handleUnauthorized(path: string, localHandler?: () => void): void {
-  if (localHandler) {
-    localHandler();
-    return;
-  }
-  if (path !== "/api/v1/demo/sessions" && globalAuthRequiredHandler) {
-    globalAuthRequiredHandler();
+function handleUnauthorized(path: string): void {
+  if (path !== "/api/v1/auth/login" && path !== "/api/v1/auth/register") {
+    globalAuthRequiredHandler?.();
   }
 }
 
 async function requestJson<T>(
   path: string,
   options: {
-    method: "GET" | "POST" | "PATCH";
+    method: "GET" | "POST" | "PATCH" | "DELETE";
     deadlineKind: RequestDeadlineKind;
     body?: unknown;
     headers?: Record<string, string>;
     signal?: AbortSignal;
-    onAuthRequired?: () => void;
   }
 ): Promise<T> {
-  if (IS_DEV_MOCK_MODE) {
-    return mockApiDispatch<T>(options.method, path, options.body, options.headers);
-  }
-
   const isMutation = options.method !== "GET";
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -84,6 +74,7 @@ async function requestJson<T>(
     response = await fetch(path, {
       method: options.method,
       credentials: "same-origin",
+      cache: "no-store",
       headers,
       body: bodyInit,
       signal: combinedSignal,
@@ -121,7 +112,7 @@ async function requestJson<T>(
     const errEnv = payload as ApiErrorEnvelope;
     const code = errEnv?.error?.code ?? "INTERNAL_ERROR";
     if (response.status === 401) {
-      handleUnauthorized(path, options.onAuthRequired);
+      handleUnauthorized(path);
     }
     throw new TrustPayApiError({
       status: response.status,
@@ -144,28 +135,32 @@ export interface SecurityEventsQueryParams {
 }
 
 export const trustPayClient = {
-  isMockMode: IS_DEV_MOCK_MODE,
-
-  startSession(): Promise<DemoSessionData> {
-    return requestJson<DemoSessionData>("/api/v1/demo/sessions", {
-      method: "POST",
-      deadlineKind: "read",
-    });
+  me(signal?: AbortSignal): Promise<UserProfile> {
+    return requestJson("/api/v1/auth/me", { method: "GET", deadlineKind: "read", signal });
   },
 
-  resetSession(): Promise<DemoSessionData> {
-    return requestJson<DemoSessionData>("/api/v1/demo/reset", {
-      method: "POST",
-      deadlineKind: "read",
-    });
+  login(body: { email: string; password: string }): Promise<{ user: UserProfile; expiresAt: string }> {
+    return requestJson("/api/v1/auth/login", { method: "POST", deadlineKind: "confirm", body });
   },
 
-  getWallet(onAuthRequired?: () => void): Promise<WalletData> {
-    return requestJson<WalletData>("/api/v1/wallet", {
-      method: "GET",
-      deadlineKind: "read",
-      onAuthRequired,
-    });
+  register(body: { email: string; displayName: string; password: string; pin: string }): Promise<{ user: UserProfile; expiresAt: string }> {
+    return requestJson("/api/v1/auth/register", { method: "POST", deadlineKind: "confirm", body });
+  },
+
+  logout(): Promise<{ loggedOut: boolean }> {
+    return requestJson("/api/v1/auth/logout", { method: "POST", deadlineKind: "read" });
+  },
+
+  changePassword(body: { currentPassword: string; newPassword: string }): Promise<{ updated: boolean }> {
+    return requestJson("/api/v1/auth/change-password", { method: "POST", deadlineKind: "confirm", body });
+  },
+
+  changePin(body: { currentPin: string; newPin: string }): Promise<{ updated: boolean }> {
+    return requestJson("/api/v1/auth/change-pin", { method: "POST", deadlineKind: "confirm", body });
+  },
+
+  getWallet(): Promise<WalletData> {
+    return requestJson("/api/v1/wallet", { method: "GET", deadlineKind: "read" });
   },
 
   getContacts(q?: string): Promise<{ items: ContactOption[] }> {
@@ -174,6 +169,29 @@ export const trustPayClient = {
       method: "GET",
       deadlineKind: "read",
     });
+  },
+
+  addContact(body: { displayName: string; recipientEmail: string }): Promise<ContactOption> {
+    return requestJson("/api/v1/contacts", { method: "POST", deadlineKind: "read", body });
+  },
+
+  deleteContact(contactId: string): Promise<{ deleted: boolean }> {
+    return requestJson(`/api/v1/contacts/${encodeURIComponent(contactId)}`, {
+      method: "DELETE",
+      deadlineKind: "read",
+    });
+  },
+
+  topUpWallet(amountVnd: number): Promise<WalletData & { topupId: string; amountVnd: number }> {
+    return requestJson("/api/v1/wallet/topup", { method: "POST", deadlineKind: "confirm", body: { amountVnd } });
+  },
+
+  getWalletBills(): Promise<{ items: WalletBillItem[] }> {
+    return requestJson("/api/v1/wallet/bills", { method: "GET", deadlineKind: "read" });
+  },
+
+  getWalletActivity(limit: number): Promise<{ items: WalletActivityItem[] }> {
+    return requestJson(`/api/v1/wallet/activity?limit=${limit}`, { method: "GET", deadlineKind: "read" });
   },
 
   createConversation(): Promise<{ conversationId: string; createdAt: string }> {
@@ -195,13 +213,6 @@ export const trustPayClient = {
     audioBlob: Blob,
     signal?: AbortSignal
   ): Promise<{ transcript: string; durationMs: number }> {
-    if (IS_DEV_MOCK_MODE) {
-      return mockApiDispatch<{ transcript: string; durationMs: number }>(
-        "POST",
-        "/api/v1/voice/transcriptions",
-        { size: audioBlob.size }
-      );
-    }
     const form = new FormData();
     form.append("audio", audioBlob, "voice.webm");
     const timeoutSignal = AbortSignal.timeout(DEADLINE_MS.voice);
@@ -248,9 +259,6 @@ export const trustPayClient = {
   },
 
   async synthesizeSpeech(responseId: string, signal?: AbortSignal): Promise<Blob> {
-    if (IS_DEV_MOCK_MODE) {
-      return new Blob([new Uint8Array([0x49, 0x44, 0x33])], { type: "audio/mpeg" });
-    }
     const timeoutSignal = AbortSignal.timeout(DEADLINE_MS.voice);
     const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     let res: Response;
@@ -333,39 +341,8 @@ export const trustPayClient = {
   confirmDraft(
     draftId: string,
     idempotencyKey: string,
-    body: { expectedVersion: number; demoPin: string },
-    options?: { simulateNetworkDrop?: boolean }
+    body: { expectedVersion: number; demoPin: string }
   ): Promise<ConfirmationResult> {
-    if (options?.simulateNetworkDrop) {
-      return requestJson<ConfirmationResult>(`/api/v1/drafts/${draftId}/confirm`, {
-        method: "POST",
-        deadlineKind: "confirm",
-        headers: { "Idempotency-Key": idempotencyKey },
-        body,
-      }).then(
-        () => {
-          throw new TrustPayApiError({
-            status: 0,
-            code: "CONFIRMATION_OUTCOME_UNAVAILABLE",
-            message:
-              "Mô phỏng mất phản hồi mạng phía trình duyệt sau khi gửi lệnh. Đang tra cứu chỉ đọc...",
-            isNetworkOrTimeout: true,
-          });
-        },
-        (err) => {
-          if (err instanceof TrustPayApiError && err.status >= 400 && err.status < 500) {
-            throw err;
-          }
-          throw new TrustPayApiError({
-            status: 0,
-            code: "CONFIRMATION_OUTCOME_UNAVAILABLE",
-            message:
-              "Mô phỏng mất phản hồi mạng phía trình duyệt sau khi gửi lệnh. Đang tra cứu chỉ đọc...",
-            isNetworkOrTimeout: true,
-          });
-        }
-      );
-    }
     return requestJson<ConfirmationResult>(`/api/v1/drafts/${draftId}/confirm`, {
       method: "POST",
       deadlineKind: "confirm",

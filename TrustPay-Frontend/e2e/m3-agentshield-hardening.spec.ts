@@ -1,10 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-
-async function startDemoAndOpenAssistant(page: Page) {
-  await page.goto("/");
-  await page.getByTestId("start-demo-btn").click();
-  await expect(page).toHaveURL(/\/assistant$/);
-}
+import { resetDemoSession, startDemoAndOpenAssistant } from "./session-fixture";
 
 function attachConfirmCounter(page: Page) {
   let count = 0;
@@ -52,7 +47,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
 
     await page.getByTestId("chat-input").fill("Chuyển cho mẹ 200 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
     await page.getByTestId("open-pin-dialog-btn").click();
     await page.locator("#demo-pin-input").fill("246810");
@@ -60,7 +55,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
 
     const receipt = page.getByTestId("receipt-card");
     await expect(receipt).toBeVisible();
-    await expect(receipt).toContainText("SUCCEEDED");
+    await expect(receipt).toContainText("Hoàn tất");
     await expect(receipt).toContainText(/200\.000/);
     expect(confirmCounter.getCount()).toBe(1);
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/9\.800\.000/);
@@ -77,7 +72,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
 
     await page.getByTestId("chat-input").fill("Chuyển cho An 100 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
     await page.getByTestId("edit-draft-btn").click();
     const contactSelect = page.getByTestId("edit-contact-select");
@@ -91,7 +86,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
     await page.getByTestId("edit-note-input").fill("Tiền chợ");
     await page.getByTestId("edit-save-btn").click();
 
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v2 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "2");
     const draftCard = page.getByTestId("trusted-draft-card");
     await expect(draftCard).toContainText("Mẹ");
     await expect(draftCard).toContainText(/250\.000/);
@@ -115,10 +110,10 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
     await page.getByTestId("chat-send-btn").click();
     const msgJson = (await (await msgPromise).json()) as { data: { draftId: string } };
     const cancelledDraftId = msgJson.data.draftId;
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
     await page.getByTestId("cancel-draft-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · CANCELLED");
+    await expect(page.getByTestId("draft-version-badge")).toHaveText("Đã hủy");
     await expect(page.getByTestId("open-pin-dialog-btn")).toHaveCount(0);
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/9\.750\.000/);
 
@@ -149,12 +144,12 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
     // 1. Wrong PIN
     await page.getByTestId("chat-input").fill("Chuyển cho mẹ 100 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
     await page.getByTestId("open-pin-dialog-btn").click();
     await page.locator("#demo-pin-input").fill("000000");
     await page.getByTestId("confirm-pin-submit-btn").click();
-    await expect(page.getByTestId("confirm-error")).toContainText(/PIN demo chưa đúng/i);
+    await expect(page.getByTestId("confirm-error")).toContainText(/PIN chưa đúng/i);
     await page.getByRole("button", { name: "Hủy" }).click();
 
     // 2. Over limit via Edit (5,000,001 VND) and Chat (6 million)
@@ -166,7 +161,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
 
     await page.getByTestId("chat-input").fill("Chuyển cho mẹ 6 triệu");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByText(/vượt quá hạn mức tối đa 5\.000\.000/i)).toBeVisible();
+    await expect(page.getByText(/vượt hạn mức 5\.000\.000/i)).toBeVisible();
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/10\.000\.000/);
 
     // 3. Insufficient funds: spend 5M + 4M -> 1M left, then attempt 2M
@@ -200,7 +195,8 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/1\.000\.000/);
 
     // Verify /security decision filter works on live timeline
-    await page.getByRole("link", { name: "AgentShield" }).click();
+    await page.getByRole("link", { name: "Cài đặt" }).click();
+    await page.getByRole("link", { name: "Nhật ký an toàn" }).click();
     await expect(page).toHaveURL(/\/security$/);
     await page.getByTestId("security-filter-decision").selectOption("BLOCK");
     await expect(page.getByRole("main")).toContainText("INSUFFICIENT_FUNDS");
@@ -218,7 +214,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
     // Subcase A: Backend commits 200, browser receives synthetic 503 CONFIRMATION_OUTCOME_UNAVAILABLE -> GET lookup recovers receipt with 0 retry
     await page.getByTestId("chat-input").fill("Chuyển cho mẹ 200 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
     await page.route("**/api/v1/drafts/*/confirm", async (route) => {
       const realResp = await route.fetch();
@@ -297,9 +293,9 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
 
     const recoveryCard = page.getByTestId("recovery-status-card");
     await expect(recoveryCard).toBeVisible();
-    await expect(recoveryCard).toContainText("UNKNOWN", { timeout: 15_000 });
+    await expect(recoveryCard).toHaveAttribute("data-state", "UNKNOWN", { timeout: 15_000 });
     await expect(page.getByTestId("recovery-recheck-btn")).toBeEnabled({ timeout: 15_000 });
-    await expect(recoveryCard).not.toContainText("FAILED");
+    await expect(recoveryCard).not.toHaveAttribute("data-state", "FAILED");
     expect(statusLookupCalls).toBeGreaterThanOrEqual(4);
     expect(confirmCounter.getCount()).toBe(1);
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/9\.800\.000/);
@@ -354,9 +350,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
       // Context A creates an active draft & enters recovery state, then clicks Reset phiên
       await pageA.getByTestId("chat-input").fill("Chuyển cho An 100 nghìn");
       await pageA.getByTestId("chat-send-btn").click();
-      await expect(pageA.getByTestId("draft-version-badge")).toContainText(
-        "v1 · AWAITING_CONFIRMATION"
-      );
+      await expect(pageA.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
       await pageA.route("**/api/v1/drafts/*/confirm", async (route) => {
         const urlParts = route.request().url().split("/");
@@ -383,18 +377,14 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
       await pageA.getByTestId("confirm-pin-submit-btn").click();
       await expect(pageA.getByTestId("recovery-status-card")).toBeVisible();
 
-      const resetResp = pageA.waitForResponse(
-        (res) => res.url().includes("/api/v1/demo/reset") && res.request().method() === "POST"
-      );
-      await pageA.getByTestId("reset-session-btn").click();
-      expect((await resetResp).status()).toBe(200);
+      await resetDemoSession(pageA);
 
       await expect(pageA.getByTestId("wallet-balance-sidebar")).toContainText(/10\.000\.000/);
       await expect(pageA.getByTestId("recovery-status-card")).toHaveCount(0);
       await expect(pageA.getByTestId("draft-version-badge")).toHaveCount(0);
 
       // Old cookie from Context A is now 401 AUTH_REQUIRED
-      const staleRes = await request.get("http://localhost:3000/api/v1/wallet", {
+      const staleRes = await request.get("/api/v1/wallet", {
         headers: { Cookie: `__Host-trustpay_sid=${oldCookieA!}` },
       });
       expect(staleRes.status()).toBe(401);

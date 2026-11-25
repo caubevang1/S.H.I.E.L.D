@@ -23,6 +23,7 @@ class Contact(Base):
     normalized_name: Mapped[str] = mapped_column(Text, nullable=False)
     masked_account: Mapped[str] = mapped_column(Text, nullable=False)
     target_wallet_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    linked_user_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 

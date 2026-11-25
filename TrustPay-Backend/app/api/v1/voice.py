@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import Field, ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
 
@@ -17,10 +17,10 @@ from app.core.schemas import StrictModel
 from app.core.strict_json import loads_strict_json
 from app.modules.agentshield.guardian import sanitize_user_text
 from app.modules.conversation.models import Message
+from app.modules.identity.assistant_usage import reserve_assistant_usage
 from app.modules.identity.dependencies import get_db_session, require_session
 from app.modules.identity.models import DemoSession
 from app.modules.identity.security import AuthenticatedSession, SlidingWindowRateLimiter
-from app.modules.shared.constants import STT_SESSION_QUOTA
 from app.modules.speech.media import MAX_CLIP_BYTES, measure_webm_opus
 from app.modules.speech.ports import SpeechError, STTProviderPort, TTSProviderPort
 from app.modules.speech.providers.mock import MockSTTAdapter, MockTTSAdapter
@@ -230,31 +230,12 @@ async def transcribe_voice_endpoint(
                     message="Phiên demo không hợp lệ hoặc đã hết hạn.",
                 )
 
-            quota_res = await db.execute(
-                text(
-                    """
-                    UPDATE session_usage
-                       SET stt_requests = stt_requests + 1,
-                           updated_at = :now
-                     WHERE session_id = :session_id
-                       AND stt_requests < :max_stt
-                    RETURNING stt_requests
-                    """
-                ),
-                {
-                    "session_id": current_session.session_id,
-                    "now": now,
-                    "max_stt": STT_SESSION_QUOTA,
-                },
+            await reserve_assistant_usage(
+                db,
+                session_id=current_session.session_id,
+                registered_account=current_session.user_id is not None,
+                kind="stt",
             )
-            if quota_res.first() is None:
-                raise TrustPayError(
-                    status_code=429,
-                    code="STT_QUOTA_EXHAUSTED",
-                    message=(
-                        "Bạn đã dùng hết 10 lượt giọng nói trong phiên. Hãy tiếp tục bằng gõ chữ."
-                    ),
-                )
 
     settings: Settings = request.app.state.settings
     stt_adapter = _get_stt_adapter(request)

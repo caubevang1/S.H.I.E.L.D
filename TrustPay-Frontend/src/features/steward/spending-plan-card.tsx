@@ -5,11 +5,10 @@ import {
   CheckCircle2,
   Clock3,
   Lock,
-  Sparkles,
   TrendingUp,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { SpendingPlanView } from "@/lib/api/types";
 import { formatVnd } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -17,14 +16,12 @@ import { cn } from "@/lib/utils";
 interface SpendingPlanCardProps {
   plan: SpendingPlanView;
   pendingStatusOverride?: boolean;
-  onQuickPrompt?: (prompt: string) => void;
   seniorMode?: boolean;
 }
 
 export function SpendingPlanCard({
   plan,
   pendingStatusOverride = false,
-  onQuickPrompt,
   seniorMode = false,
 }: SpendingPlanCardProps) {
   const scale = Math.max(plan.segments.totalScaleVnd, 1);
@@ -41,9 +38,9 @@ export function SpendingPlanCard({
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Lock className="size-4 text-primary" />
+            <Lock className="size-4 text-accent" />
             <CardTitle className={cn("text-base", seniorMode && "text-lg")}>
-              Kế hoạch dòng tiền Quản gia
+              Kế hoạch chi tiêu
             </CardTitle>
           </div>
           <Badge variant={plan.shortfallVnd > 0 || plan.reserveExceedsBalance ? "destructive" : "secondary"}>
@@ -51,12 +48,9 @@ export function SpendingPlanCard({
               ? "Khoản chừa vượt số dư"
               : plan.shortfallVnd > 0
                 ? `Thiếu ${formatVnd(plan.shortfallVnd)}`
-                : "Cân đối an toàn"}
+                : "Đủ cho các khoản dự kiến"}
           </Badge>
         </div>
-        <CardDescription className={cn(seniorMode && "text-sm")}>
-          Tính 100% số nguyên VND từ PostgreSQL · Không làm thay đổi sổ cái cho đến khi bấm Demo PIN.
-        </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-4">
@@ -133,7 +127,7 @@ export function SpendingPlanCard({
               </div>
               <p
                 data-testid="plan-available-vnd"
-                className="mt-0.5 font-bold tabular-nums text-primary"
+                className="mt-0.5 font-bold tabular-nums text-accent"
               >
                 {formatVnd(plan.availableNowVnd)}
               </p>
@@ -207,7 +201,7 @@ export function SpendingPlanCard({
               <span>
                 {plan.reserveExceedsBalance
                   ? "Khoản chừa vượt quá số dư ví hiện tại"
-                  : `Thiếu ${formatVnd(plan.shortfallVnd)} nếu thực hiện cả 2 khoản`}
+                  : `Thiếu ${formatVnd(plan.shortfallVnd)} nếu thực hiện các khoản dự kiến`}
               </span>
             </p>
             <ul className="list-disc pl-4 space-y-1">
@@ -215,26 +209,12 @@ export function SpendingPlanCard({
                 <li key={idx}>{s}</li>
               ))}
             </ul>
-            {onQuickPrompt && plan.shortfallVnd > 0 && (
-              <button
-                type="button"
-                data-testid="plan-rebalance-quick-btn"
-                onClick={() => onQuickPrompt("Vậy gửi mẹ 300 nghìn thôi. Trả điện trước.")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md border border-amber-700/40 bg-background px-2.5 py-1.5 font-medium text-foreground hover:border-primary",
-                  seniorMode && "min-h-12 text-sm px-4"
-                )}
-              >
-                <Sparkles className="size-3.5 text-primary" />
-                <span>Thử đề xuất: Gửi Mẹ 300.000đ · Trả điện trước</span>
-              </button>
-            )}
           </div>
         )}
 
         {plan.shortfallVnd === 0 && !plan.reserveExceedsBalance && (
           <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-border/60 pt-2">
-            <span>Dự kiến còn lại sau các khoản dự kiến</span>
+            <span>Còn lại sau các khoản dự kiến</span>
             <span data-testid="plan-projected-remaining" className="font-bold tabular-nums text-foreground">
               {formatVnd(plan.projectedRemainingVnd)}
             </span>

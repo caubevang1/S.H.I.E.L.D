@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
 import { AppProviders } from "@/providers/app-providers";
 import "./globals.css";
@@ -16,9 +16,14 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TrustPay AI & AgentShield — Trợ lý giao dịch an toàn (Sandbox)",
+  title: "TrustPay — Ví và Trợ lý AI",
   description:
-    "Prototype trợ lý giao dịch tài chính tiếng Việt (chat + push-to-talk) được bảo vệ bởi AgentShield. Dữ liệu và tiền mô phỏng 100%.",
+    "Trợ lý tiếng Việt giúp quản lý chi tiêu và thực hiện giao dịch trong ví mô phỏng.",
+};
+
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({

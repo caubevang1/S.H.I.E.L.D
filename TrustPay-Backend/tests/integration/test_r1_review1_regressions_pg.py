@@ -40,7 +40,7 @@ def _base_settings(db_url: str, **overrides: Any) -> Settings:
         "cookie_secure": True,
         "expose_openapi": False,
         "enable_internal_readyz": True,
-        "expected_alembic_revision": "0003_m4_cart_items_grants",
+        "expected_alembic_revision": "0005_daily_assistant_usage",
         "public_confirm_enabled": True,
         "seed_profile": "STANDARD_10M",
         "mandate_hmac_key": "r1-review1-regression-hmac-key-32b!!",
@@ -698,7 +698,7 @@ async def test_r1_13_default_session_rate_limit_quota_pg() -> None:
             database_url=pg_env.runtime_async_url,
             allowed_origins_raw=ORIGIN,
             cookie_secure=True,
-            expected_alembic_revision="0003_m4_cart_items_grants",
+            expected_alembic_revision="0005_daily_assistant_usage",
             mandate_hmac_key="r1-quota-test-hmac-key-32-bytes-long!!",
         )
         assert default_settings.session_rate_limit_max == 10

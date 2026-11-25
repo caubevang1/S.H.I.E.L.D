@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { startDemoAndOpenAssistant } from "./session-fixture";
 
 function generateRealWebmOpusBase64(): string {
   const dir = mkdtempSync(join(tmpdir(), "trustpay-e2e-audio-"));
@@ -97,12 +98,6 @@ async function installMockAudioDevices(page: Page, sampleB64: string, denyMic = 
   );
 }
 
-async function startDemoAndOpenAssistant(page: Page) {
-  await page.goto("/");
-  await page.getByTestId("start-demo-btn").click();
-  await expect(page).toHaveURL(/\/assistant$/);
-}
-
 test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", () => {
   test("E2E-03 + VT-14: Push-to-talk WebM/Opus STT, no auto-submit, TTS, 409 stale, Esc & race guard", async ({
     page,
@@ -117,9 +112,9 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     expect(box!.width).toBeGreaterThanOrEqual(44);
     expect(box!.height).toBeGreaterThanOrEqual(44);
 
-    await expect(page.getByTestId("tts-autoread-toggle")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("tts-autoread-toggle")).toHaveCount(0);
     await expect(page.getByTestId("voice-live-status")).toHaveAttribute("aria-live", "polite");
-    await expect(page.getByText(/Giọng đọc tổng hợp AI/i)).toBeVisible();
+    await expect(page.getByText(/đọc bằng giọng tổng hợp/i)).toBeVisible();
 
     let messageRequests = 0;
     page.on("request", (req) => {
@@ -133,7 +128,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     await expect(page.getByTestId("voice-stop-btn")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("voice-record-btn")).toBeVisible();
-    await expect(page.getByTestId("voice-live-status")).toContainText("Sẵn sàng");
+    await expect(page.getByTestId("voice-live-status")).toBeEmpty();
 
     // Real WebM/Opus STT via FastAPI ffprobe validation -> populates composer without auto-submit
     const sttPromise = page.waitForResponse(
@@ -145,13 +140,13 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     expect(sttRes.status()).toBe(200);
 
     await expect(page.getByTestId("chat-input")).toHaveValue("Chuyển cho mẹ 500 nghìn");
-    await expect(page.getByTestId("voice-live-status")).toContainText("Kiểm tra lại transcript");
+    await expect(page.getByTestId("voice-live-status")).toContainText("Kiểm tra nội dung nhận dạng");
     expect(messageRequests).toBe(0);
 
     // User edits transcript before manually clicking Gửi
     await page.getByTestId("chat-input").fill("Chuyển cho mẹ 450 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
     await expect(page.getByTestId("draft-total-vnd")).toContainText(/450\.000/);
 
     // Explicit TTS click on v1 assistant message -> 200 audio/mpeg
@@ -167,7 +162,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     await page.getByTestId("edit-draft-btn").click();
     await page.getByTestId("edit-amount-input").fill("480000");
     await page.getByTestId("edit-save-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v2 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "2");
     await expect(page.getByTestId("draft-total-vnd")).toContainText(/480\.000/);
 
     const ttsStalePromise = page.waitForResponse(
@@ -177,7 +172,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     const ttsStale = await ttsStalePromise;
     expect(ttsStale.status()).toBe(409);
     await expect(page.getByTestId("voice-error-banner")).toContainText(/thay đổi|hiệu lực/i);
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v2 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "2");
 
     // voiceRevision race guard: delayed STT response must NEVER overwrite user typing
     await page.route("**/api/v1/voice/transcriptions", async (route) => {
@@ -211,7 +206,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
 
     await page.getByTestId("chat-input").fill("Chuyển cho Bình 100 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
     // 2. STT quota exhausted -> disables mic, text input remains enabled
     await installMockAudioDevices(page, SAMPLE_WEBM_OPUS_B64, false);
@@ -250,7 +245,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     await page.getByTestId("chat-send-btn").click();
 
     const draftCard = page.getByTestId("trusted-draft-card");
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
     await expect(draftCard).toContainText("Điện lực Demo");
     await expect(page.getByTestId("draft-period-key")).toBeVisible();
     await expect(page.getByTestId("draft-total-vnd")).toContainText(/320\.000/);
@@ -260,7 +255,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     await expect(page.getByTestId("edit-amount-input")).toHaveCount(0);
     await page.getByTestId("edit-note-input").fill("Tiền điện nhà tháng này");
     await page.getByTestId("edit-save-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v2 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "2");
 
     await page.getByTestId("open-pin-dialog-btn").click();
     await page.locator("#demo-pin-input").fill("246810");
@@ -268,7 +263,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
 
     const receipt = page.getByTestId("receipt-card");
     await expect(receipt).toBeVisible();
-    await expect(receipt).toContainText("SUCCEEDED");
+    await expect(receipt).toContainText("Hoàn tất");
     await expect(receipt).toContainText(/320\.000/);
     await expect(receipt).toContainText("Kỳ hóa đơn");
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/9\.680\.000/);
@@ -294,7 +289,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     await page.getByTestId("chat-input").fill("Đặt 2 vé xem phim dưới 400 nghìn");
     await page.getByTestId("chat-send-btn").click();
 
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
     await expect(page.getByTestId("trusted-draft-card")).toContainText("Rạp Chiếu Phim Demo");
     await expect(page.getByTestId("draft-cart-items")).toContainText("Vé 2D Tiêu Chuẩn × 2");
     await expect(page.getByTestId("draft-total-vnd")).toContainText(/180\.000/);
@@ -306,7 +301,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
     await page.getByTestId("edit-note-input").fill("Ghế giữa hàng G");
     await page.getByTestId("edit-save-btn").click();
 
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v2 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "2");
     await expect(page.getByTestId("draft-cart-items")).toContainText("Vé 2D Tiêu Chuẩn × 3");
     await expect(page.getByTestId("draft-total-vnd")).toContainText(/270\.000/);
 
@@ -316,7 +311,7 @@ test.describe("M4 Voice & Multi-Variant E2E (Live PG16 + FastAPI + Next.js)", ()
 
     const receipt = page.getByTestId("receipt-card");
     await expect(receipt).toBeVisible();
-    await expect(receipt).toContainText("SUCCEEDED");
+    await expect(receipt).toContainText("Hoàn tất");
     await expect(receipt).toContainText("Vé 2D Tiêu Chuẩn × 3");
     await expect(receipt).toContainText(/270\.000/);
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/9\.730\.000/);

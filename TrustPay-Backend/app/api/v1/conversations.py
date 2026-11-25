@@ -77,6 +77,7 @@ async def post_message_endpoint(
         request.app.state.session_factory,
         session_id=current_session.session_id,
         subject_id=current_session.subject_id,
+        registered_account=current_session.user_id is not None,
         conversation_id=conversation_id,
         text_input=dto.text,
         selected_contact_id=selected_cid,

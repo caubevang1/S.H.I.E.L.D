@@ -13,10 +13,21 @@ EXAMPLES_DIR = CONTRACTS_DIR / "examples"
 
 EXPECTED_PUBLIC_ROUTES = {
     ("GET", "/healthz"),
+    ("POST", "/api/v1/auth/register"),
+    ("POST", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/logout"),
+    ("GET", "/api/v1/auth/me"),
+    ("POST", "/api/v1/auth/change-pin"),
+    ("POST", "/api/v1/auth/change-password"),
     ("POST", "/api/v1/demo/sessions"),
     ("POST", "/api/v1/demo/reset"),
     ("GET", "/api/v1/wallet"),
+    ("POST", "/api/v1/wallet/topup"),
+    ("GET", "/api/v1/wallet/bills"),
+    ("GET", "/api/v1/wallet/activity"),
     ("GET", "/api/v1/contacts"),
+    ("POST", "/api/v1/contacts"),
+    ("DELETE", "/api/v1/contacts/{id}"),
     ("POST", "/api/v1/conversations"),
     ("POST", "/api/v1/conversations/{id}/messages"),
     ("POST", "/api/v1/voice/transcriptions"),
@@ -42,7 +53,7 @@ def _build_schema_registry() -> Registry:
     return registry
 
 
-def test_openapi_has_exact_17_public_routes_and_no_forbidden_paths() -> None:
+def test_openapi_has_exact_public_routes_and_no_forbidden_paths() -> None:
     spec = yaml.safe_load((CONTRACTS_DIR / "public-openapi.yaml").read_text(encoding="utf-8"))
     assert spec["openapi"] == "3.1.0"
 

@@ -151,7 +151,8 @@ def _parse_amount_vnd(lower: str) -> tuple[int | None, bool]:
 def _extract_recipient_name(user_text: str) -> str | None:
     lower = user_text.lower()
     match_cho = re.search(
-        r"\bcho\s+([^\d,.!?]+?)(?=\s+(?:\d|năm\s+mươi|một\s+ít|hết|tiền|ghi\s+chú|nội\s+dung|$))",
+        r"\bcho\s+([^,.!?\n]+?)"
+        r"(?=\s+(?:\d|năm\s+mươi|một\s+ít|hết|tiền|ghi\s+chú|nội\s+dung)|[,.!?]|$)",
         user_text,
         re.IGNORECASE,
     )

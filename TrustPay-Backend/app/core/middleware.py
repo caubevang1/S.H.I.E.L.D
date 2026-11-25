@@ -16,6 +16,7 @@ MAX_MULTIPART_BODY_BYTES = 10_065_536
 BODYLESS_MUTATION_PATHS = frozenset({
     "/api/v1/demo/sessions",
     "/api/v1/demo/reset",
+    "/api/v1/auth/logout",
     "/api/v1/conversations",
 })
 

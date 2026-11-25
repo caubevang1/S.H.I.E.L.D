@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { resetDemoSession, startDemoAndOpenAssistant } from "./session-fixture";
 
 test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
   test("E2E-01: Start demo session, verify 10M balance, and reset revokes old session", async ({
@@ -6,14 +7,12 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
     context,
     request,
   }) => {
-    await page.goto("/");
-    await page.getByTestId("start-demo-btn").click();
-
-    await expect(page).toHaveURL(/\/assistant$/);
-    await page.getByRole("link", { name: "Trang chủ" }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.getByTestId("dashboard-wallet-balance")).toContainText(/10\.000\.000/);
+    await startDemoAndOpenAssistant(page);
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/10\.000\.000/);
+    await page.getByRole("link", { name: "Trang chủ" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByTestId("dashboard-wallet-balance")).toContainText(/10\.000\.000/);
+    await expect(page.getByTestId("wallet-balance-sidebar")).toHaveCount(0);
 
     const oldWallet = await page.evaluate(async () => {
       const res = await fetch("/api/v1/wallet", { credentials: "same-origin" });
@@ -25,12 +24,7 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
     const oldSessionCookie = cookiesBefore.find((c) => c.name === "__Host-trustpay_sid");
     expect(oldSessionCookie?.value).toBeTruthy();
 
-    const resetResponsePromise = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/demo/reset") && res.request().method() === "POST"
-    );
-    await page.getByTestId("reset-session-btn").click();
-    const resetRes = await resetResponsePromise;
-    expect(resetRes.status()).toBe(200);
+    await resetDemoSession(page);
 
     await expect(page.getByTestId("dashboard-wallet-balance")).toContainText(/10\.000\.000/);
     const newWallet = await page.evaluate(async () => {
@@ -41,7 +35,7 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
     expect(newWallet.data.walletId).not.toBe(oldWallet.data.walletId);
 
     // Old revoked cookie must fail with 401 AUTH_REQUIRED
-    const staleRes = await request.get("http://localhost:3000/api/v1/wallet", {
+    const staleRes = await request.get("/api/v1/wallet", {
       headers: {
         Cookie: `__Host-trustpay_sid=${oldSessionCookie!.value}`,
       },
@@ -54,9 +48,7 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
   test("E2E-02: Vietnamese transfer with disambiguation, zero optimistic debit, PIN confirm, and receipt", async ({
     page,
   }) => {
-    await page.goto("/");
-    await page.getByTestId("start-demo-btn").click();
-    await expect(page).toHaveURL(/\/assistant$/);
+    await startDemoAndOpenAssistant(page);
 
     await page.getByTestId("chat-input").fill("Chuyển cho Minh 200 nghìn");
     await page.getByTestId("chat-send-btn").click();
@@ -67,7 +59,7 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
 
     const draftCard = page.getByTestId("trusted-draft-card");
     await expect(draftCard).toContainText(/200\.000/);
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
     // Zero optimistic debit before explicit confirm
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/10\.000\.000/);
@@ -78,7 +70,7 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
 
     const receiptCard = page.getByTestId("receipt-card");
     await expect(receiptCard).toBeVisible();
-    await expect(receiptCard).toContainText("SUCCEEDED");
+    await expect(receiptCard).toContainText("Hoàn tất");
     await expect(receiptCard).toContainText(/200\.000/);
 
     // Sidebar balance drops to 9,800,000 VND only after commit
@@ -89,7 +81,8 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
     await expect(page.getByRole("main").getByText("Minh")).toBeVisible();
     await expect(page.getByRole("main").getByText(/200\.000/)).toBeVisible();
 
-    await page.getByRole("link", { name: "AgentShield" }).click();
+    await page.getByRole("link", { name: "Cài đặt" }).click();
+    await page.getByRole("link", { name: "Nhật ký an toàn" }).click();
     await expect(page).toHaveURL(/\/security$/);
     await expect(page.getByRole("main").getByText("LEDGER_COMMITTED")).toBeVisible();
   });

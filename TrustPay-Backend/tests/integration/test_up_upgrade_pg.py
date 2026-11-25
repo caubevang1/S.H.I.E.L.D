@@ -29,7 +29,7 @@ def _settings(
         cookie_secure=True,
         expose_openapi=False,
         enable_internal_readyz=True,
-        expected_alembic_revision="0003_m4_cart_items_grants",
+        expected_alembic_revision="0005_daily_assistant_usage",
         public_confirm_enabled=True,
         seed_profile=seed_profile,
         mandate_hmac_key="up-upgrade-pg16-test-hmac-key-32bytes!",

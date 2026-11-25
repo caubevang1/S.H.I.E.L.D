@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { startDemoAndOpenAssistant } from "./session-fixture";
 
 function generateWebmOpusBase64(): string {
   const dir = mkdtempSync(join(tmpdir(), "trustpay-r1-audio-"));
@@ -28,12 +29,6 @@ function generateWebmOpusBase64(): string {
 
 const SAMPLE_AUDIO_B64 = generateWebmOpusBase64();
 
-async function startDemoAndOpenAssistant(page: Page) {
-  await page.goto("/");
-  await page.getByTestId("start-demo-btn").click();
-  await expect(page).toHaveURL(/\/assistant$/);
-}
-
 test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => {
   test("R1-01: Preserves UNKNOWN recovery tracker & lookup key across new chat draft; single debit", async ({
     page,
@@ -43,7 +38,7 @@ test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => 
     // 1. Draft #1 (Mẹ 200.000 đ)
     await page.getByTestId("chat-input").fill("Chuyển cho mẹ 200 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
     await expect(page.getByTestId("draft-total-vnd")).toContainText(/200\.000/);
 
     let confirmPostCount = 0;
@@ -224,7 +219,7 @@ test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => 
     await expect(page.getByTestId("voice-live-status")).toContainText(/xin quyền/i);
 
     await page.getByRole("link", { name: "Trang chủ" }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/$/);
 
     await page.evaluate(() => {
       (window as unknown as Record<string, () => void>).__resolveDeferredGum();
@@ -247,7 +242,7 @@ test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => 
     });
     await page.getByTestId("voice-record-btn").click();
     await page.getByTestId("voice-cancel-btn").click();
-    await expect(page.getByTestId("voice-live-status")).toContainText(/Sẵn sàng/i);
+    await expect(page.getByTestId("voice-live-status")).toBeEmpty();
     await page.evaluate(() => {
       (window as unknown as Record<string, () => void>).__resolveDeferredGum();
     });
@@ -305,7 +300,7 @@ test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => 
     await startDemoAndOpenAssistant(page);
     await page.getByTestId("chat-input").fill("Chuyển cho An 150 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
 
     // Failed PIN attempt clears input and leaves zero PIN in storage
     await page.getByTestId("open-pin-dialog-btn").click();
@@ -356,7 +351,7 @@ test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => 
     // Second draft starts with a completely empty PIN input (no leftover mutation/component state)
     await page.getByTestId("chat-input").fill("Chuyển cho mẹ 50 nghìn");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
     await expect(page.getByTestId("draft-total-vnd")).toContainText(/50\.000/);
     await page.getByTestId("open-pin-dialog-btn").click();
     await expect(page.locator("#demo-pin-input")).toHaveValue("");
@@ -364,14 +359,12 @@ test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => 
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
-  test("R1-10: Guest opens /arena & /evaluation from Welcome; shows Chưa có dữ liệu, 0/N vs Chưa đo, missing pairs", async ({
+  test("R1-10: Guest opens the direct report URLs; shows Chưa có dữ liệu, 0/N vs Chưa đo, missing pairs", async ({
     page,
   }) => {
     // 1. Missing artifact (404) -> Guest stays on /arena and sees "Chưa có dữ liệu"
-    await page.goto("/");
-    await page.getByRole("link", { name: "Xem Security Arena (Chỉ đọc)" }).click();
-    await expect(page).toHaveURL(/\/arena$/);
-    await expect(page.getByTestId("guest-start-demo-link")).toBeVisible();
+    await page.goto("/arena");
+    await expect(page).toHaveURL(/\/reports\/arena$/);
     await expect(page.getByTestId("arena-no-data")).toContainText("Chưa có dữ liệu");
 
     // 2. Invalid artifact (numerator > denominator) -> rejected & shows "Chưa có dữ liệu"
@@ -503,13 +496,13 @@ test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => 
     await expect(page.getByTestId("arena-run-run-on-1")).toContainText("Mẫu giới hạn synthetic local");
 
     await page.goto("/evaluation");
-    await expect(page).toHaveURL(/\/evaluation$/);
+    await expect(page).toHaveURL(/\/reports\/evaluation$/);
     await expect(page.getByTestId("metric-run-on-1-ASR")).toContainText("0% (0/5)");
 
     // 4. Protected routes STILL require active session for Guest
     await page.goto("/dashboard");
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/login$/);
     await page.goto("/assistant");
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/login$/);
   });
 });

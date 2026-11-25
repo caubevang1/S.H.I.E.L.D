@@ -58,7 +58,7 @@ export function EvaluationDashboard() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <BarChart3 className="size-5 text-primary" />
+            <BarChart3 className="size-5 text-accent" />
             <CardTitle>Bảng Đánh giá Thực nghiệm AI, Voice, Độ trễ &amp; Usability</CardTitle>
           </div>
           <CardDescription>

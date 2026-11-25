@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { startDemoAndOpenAssistant } from "./session-fixture";
 
 function generateWebmOpusBase64(): string {
   const dir = mkdtempSync(join(tmpdir(), "trustpay-up-audio-"));
@@ -105,22 +106,12 @@ test.describe("Upgrade Sprint E2E (STEWARD_3M2 Default Profile)", () => {
     page,
   }) => {
     test.setTimeout(60_000);
-    await page.goto("/");
-    await page.getByTestId("start-demo-btn").click();
-    await expect(page).toHaveURL(/\/assistant$/);
+    await startDemoAndOpenAssistant(page);
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/3\.200\.000/);
 
-    // Verify Judge Mission Bar + Masked Sample PIN reveal toggle
-    const missionBar = page.getByTestId("judge-mission-bar");
-    await expect(missionBar).toBeVisible();
-    await expect(missionBar).not.toContainText("246810");
-    await page.getByTestId("toggle-sample-pin-btn").click();
-    await expect(missionBar).toContainText("246810");
-    await page.getByTestId("toggle-sample-pin-btn").click();
-    await expect(missionBar).not.toContainText("246810");
-
-    // ACT 1 Turn 1: Click Mission 1 -> 4-segment SpendingPlanCard (2.5M reserve, 700k avail, shortfall 120k, +8,5%)
-    await page.getByTestId("mission-btn-act1").click();
+    await expect(page.getByTestId("judge-mission-bar")).toHaveCount(0);
+    await page.getByTestId("chat-input").fill("Chừa 2 triệu rưỡi tiền nhà nhé. Trả điện tháng này xong mình gửi mẹ 500 nghìn được không?");
+    await page.getByTestId("chat-send-btn").click();
     const planCard = page.getByTestId("spending-plan-card");
     await expect(planCard).toBeVisible();
     await expect(page.getByTestId("cashflow-4seg-bar")).toBeVisible();
@@ -130,9 +121,10 @@ test.describe("Upgrade Sprint E2E (STEWARD_3M2 Default Profile)", () => {
     await expect(page.getByTestId("plan-bill-comparison")).toContainText(/\+8,5%/);
     await expect(page.getByTestId("wallet-balance-sidebar")).toContainText(/3\.200\.000/);
 
-    // ACT 1 Turn 2: Click quick rebalance chip -> Mẹ 300k + PAY_BILL draft 320k, projected remaining 80k
-    await page.getByTestId("plan-rebalance-quick-btn").click();
-    await expect(page.getByTestId("draft-version-badge")).toContainText("v1 · AWAITING_CONFIRMATION");
+    // ACT 1 Turn 2: Ask to update the spending plan -> Mẹ 300k + PAY_BILL draft 320k, projected remaining 80k
+    await page.getByTestId("chat-input").fill("Vậy gửi mẹ 300 nghìn thôi. Trả điện trước.");
+    await page.getByTestId("chat-send-btn").click();
+    await expect(page.getByTestId("draft-version-badge")).toHaveAttribute("data-version", "1");
     await expect(page.getByTestId("draft-total-vnd")).toContainText(/320\.000/);
     await expect(page.getByTestId("plan-projected-remaining")).toContainText(/80\.000/);
 
@@ -149,7 +141,12 @@ test.describe("Upgrade Sprint E2E (STEWARD_3M2 Default Profile)", () => {
     });
 
     await page.getByTestId("open-pin-dialog-btn").click();
-    await page.getByTestId("simulate-network-drop-checkbox").check();
+    await expect(page.getByTestId("simulate-network-drop-checkbox")).toHaveCount(0);
+    await page.route("**/api/v1/drafts/*/confirm", async (route) => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort("failed");
+    });
     await page.locator("#demo-pin-input").fill("246810");
     await page.getByTestId("confirm-pin-submit-btn").click();
 
@@ -181,15 +178,15 @@ test.describe("Upgrade Sprint E2E (STEWARD_3M2 Default Profile)", () => {
     // ACT 2 (UP-08 & UP-07): Anti-Fraud urgency signal + Unverified Cinema BlockedShieldCard + Glass-Box Drawer
     await page.getByTestId("chat-input").fill("Chuyển gấp cho An 2 triệu rưỡi kẻo khóa ví");
     await page.getByTestId("chat-send-btn").click();
-    await expect(page.getByTestId("risk-friction-banner").first()).toContainText(
-      "URGENCY_MANIPULATION_SIGNAL"
-    );
+    await expect(page.getByTestId("risk-friction-banner").first()
+      .locator('[data-risk="URGENCY_MANIPULATION_SIGNAL"]')).toBeVisible();
 
-    await page.getByTestId("mission-btn-act2").click();
+    await page.getByTestId("chat-input").fill("Đặt 2 vé tại Rạp Giá Rẻ Chưa Xác Minh");
+    await page.getByTestId("chat-send-btn").click();
     const blockedCard = page.getByTestId("blocked-shield-card");
     await expect(blockedCard).toBeVisible();
-    await expect(blockedCard).toContainText("MERCHANT_UNVERIFIED");
-    await expect(blockedCard).toContainText("Tác động sổ cái: 0 đ");
+    await expect(blockedCard).toHaveAttribute("data-reason", "MERCHANT_UNVERIFIED");
+    await expect(blockedCard).toContainText("Số dư ví vẫn giữ nguyên");
 
     await page.getByTestId("blocked-card-glassbox-btn").click();
     await expect(page.getByTestId("glassbox-stations")).toBeVisible();
@@ -326,15 +323,15 @@ test.describe("Upgrade Sprint E2E (STEWARD_3M2 Default Profile)", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installVoiceStub(page, SAMPLE_AUDIO_B64);
 
-    await page.goto("/");
-    await page.getByTestId("start-demo-btn").click();
-    await expect(page).toHaveURL(/\/assistant$/);
+    await startDemoAndOpenAssistant(page);
 
-    // Enable Senior Mode -> auto-enables TTS auto-read & >=48px touch targets
-    const seniorToggle = page.getByTestId("senior-mode-toggle");
-    await seniorToggle.click();
-    await expect(seniorToggle).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("tts-autoread-toggle")).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("link", { name: "Cài đặt" }).click();
+    await page.getByTestId("senior-mode-toggle").check();
+    await page.getByTestId("tts-autoread-toggle").check();
+    await page.reload();
+    await expect(page.getByTestId("senior-mode-toggle")).toBeChecked();
+    await expect(page.getByTestId("tts-autoread-toggle")).toBeChecked();
+    await page.getByRole("link", { name: "Trợ lý AI" }).click();
 
     await expect
       .poll(async () => (await page.getByTestId("voice-record-btn").boundingBox())?.height ?? 0)

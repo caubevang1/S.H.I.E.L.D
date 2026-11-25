@@ -85,8 +85,6 @@ jobs:
 
       - name: ESLint, TypeScript check, production build & prod audit
         working-directory: TrustPay-Frontend
-        env:
-          NEXT_PUBLIC_MOCK_API: "false"
         run: |
           pnpm exec eslint .
           pnpm exec tsc --noEmit
@@ -168,11 +166,10 @@ jobs:
           TRUSTPAY_ENABLE_INTERNAL_READYZ: "true"
           TRUSTPAY_PUBLIC_CONFIRM_ENABLED: "true"
           TRUSTPAY_PROVIDER_MODE: mock
-          TRUSTPAY_EXPECTED_ALEMBIC_REVISION: 0003_m4_cart_items_grants
+          TRUSTPAY_EXPECTED_ALEMBIC_REVISION: 0005_daily_assistant_usage
           TRUSTPAY_MANDATE_HMAC_KEY: ci-playwright-qa-mandate-hmac-key-32b!!
           TRUSTPAY_SESSION_RATE_LIMIT_MAX: "100"
           BACKEND_ORIGIN: http://127.0.0.1:8000
-          NEXT_PUBLIC_MOCK_API: "false"
           E2E_BASE_URL: http://localhost:3000
         run: |
           set -euo pipefail
@@ -194,7 +191,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8000/readyz
-          (cd TrustPay-Frontend && pnpm exec playwright test e2e/m2-protected-transfer.spec.ts e2e/m3-agentshield-hardening.spec.ts e2e/m4-voice-and-variants.spec.ts e2e/r1-review1-regressions.spec.ts --reporter=list)
+          (cd TrustPay-Frontend && pnpm exec playwright test e2e/account-wallet.spec.ts e2e/mobile-layout.spec.ts e2e/m2-protected-transfer.spec.ts e2e/m3-agentshield-hardening.spec.ts e2e/m4-voice-and-variants.spec.ts e2e/r1-review1-regressions.spec.ts --reporter=list)
 
           # 2. Restart backend with default STEWARD_3M2 profile and run Upgrade E2E suite
           kill "${BE_PID}" 2>/dev/null || true

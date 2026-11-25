@@ -22,7 +22,6 @@ COPY next.config.ts tsconfig.json postcss.config.mjs components.json package.jso
 RUN mkdir -p /app/public
 
 ENV NEXT_TELEMETRY_DISABLED=1 \
-    NEXT_PUBLIC_MOCK_API=false \
     BACKEND_ORIGIN=http://backend:8000
 
 RUN pnpm build

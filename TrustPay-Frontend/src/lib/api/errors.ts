@@ -29,9 +29,9 @@ export class TrustPayApiError extends Error {
 }
 
 const REASON_MESSAGES_VI: Record<string, string> = {
-  AUTH_REQUIRED: "Phiên demo đã hết hạn hoặc không hợp lệ. Vui lòng khởi tạo phiên mới.",
+  AUTH_REQUIRED: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
   CSRF_REJECTED: "Yêu cầu không hợp lệ về nguồn gốc truy cập.",
-  DEMO_PIN_INVALID: "Mã PIN demo chưa đúng. Vui lòng kiểm tra và nhập lại.",
+  DEMO_PIN_INVALID: "Mã PIN chưa đúng. Vui lòng kiểm tra và nhập lại.",
   PIN_RATE_LIMITED: "Bạn đã nhập sai PIN quá số lần cho phép. Vui lòng đợi trước khi thử lại.",
   SNAPSHOT_CHANGED: "Thông tin bản nháp hoặc giỏ hàng đã thay đổi. Vui lòng kiểm tra và xác nhận lại.",
   DRAFT_EXPIRED: "Bản nháp đã hết hiệu lực (10 phút). Hãy tạo yêu cầu mới nếu cần.",
@@ -46,13 +46,11 @@ const REASON_MESSAGES_VI: Record<string, string> = {
   PAYEE_NOT_ALLOWED: "Người nhận không hợp lệ hoặc không thuộc phiên hiện tại.",
   EXECUTION_LIMIT: "Giao dịch vượt quá giới hạn thực thi cho phép.",
   INSUFFICIENT_FUNDS: "Ví mô phỏng không đủ số dư. Không ghi nợ.",
-  OVER_LIMIT: "Số tiền vượt quá hạn mức tối đa 5.000.000 đ/lệnh trong sandbox.",
+  OVER_LIMIT: "Hạn mức tối đa là 5.000.000 đ mỗi giao dịch.",
   MERCHANT_UNVERIFIED: "Đơn vị thụ hưởng chưa được xác minh trong hệ thống.",
   BILL_ALREADY_PAID: "Hóa đơn kỳ này đã được thanh toán trước đó.",
   CART_ALREADY_CHECKED_OUT: "Giỏ hàng này đã được thanh toán trước đó.",
   SPEECH_SOURCE_STALE: "Bản nháp gắn với phản hồi này đã thay đổi hoặc không còn hiệu lực để đọc.",
-  STT_QUOTA_EXHAUSTED: "Bạn đã dùng hết 10 lượt giọng nói trong phiên. Hãy tiếp tục bằng gõ chữ.",
-  LLM_QUOTA_EXHAUSTED: "Bạn đã dùng hết 20 lượt trợ lý trong phiên. Bạn vẫn có thể xem ví và lịch sử.",
   CONFIRMATION_OUTCOME_UNAVAILABLE: "Chưa xác minh được kết quả xác nhận từ máy chủ. Hệ thống đang tra cứu lại.",
   CONFIRMATION_NOT_FOUND: "Chưa tìm thấy bản ghi xác nhận. Không mặc định thất bại — hãy kiểm tra lại.",
   TRANSACTION_ROLLED_BACK: "Giao dịch đã được máy chủ xác minh hoàn tác an toàn. Chưa ghi nợ.",

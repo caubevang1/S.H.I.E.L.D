@@ -37,13 +37,6 @@ export interface ApiErrorEnvelope {
   meta: ResponseMeta;
 }
 
-export interface DemoSessionData {
-  sandbox: true;
-  currency: "VND";
-  expiresAt: string;
-  seedProfile?: "STEWARD_3M2" | "STANDARD_10M";
-}
-
 export interface WalletData {
   walletId: string;
   balanceVnd: number;
@@ -54,6 +47,38 @@ export interface ContactOption {
   contactId: string;
   displayName: string;
   maskedAccount: string;
+  isTrustPayUser?: boolean;
+}
+
+export interface UserProfile {
+  userId: string;
+  email: string | null;
+  displayName: string;
+  walletId: string | null;
+  isRegistered: boolean;
+  createdAt: string | null;
+}
+
+export interface WalletBillItem {
+  billId: string;
+  merchantName: string;
+  periodKey: string;
+  amountVnd: number;
+  status: "UNPAID" | "PAID";
+  paidAt: string | null;
+}
+
+export interface WalletActivityItem {
+  id: string;
+  transactionId: string | null;
+  direction: "OUTGOING" | "INCOMING" | "TOPUP";
+  operation: Operation | "TOPUP";
+  counterpartyName: string;
+  amountVnd: number;
+  currency: "VND";
+  note: string;
+  status: "SUCCEEDED";
+  occurredAt: string;
 }
 
 export interface TurnRequest {

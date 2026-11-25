@@ -40,7 +40,6 @@ services:
     environment:
       NODE_ENV: production
       BACKEND_ORIGIN: http://backend:8000
-      NEXT_PUBLIC_MOCK_API: "false"
     security_opt:
       - no-new-privileges:true
     networks:
@@ -71,7 +70,7 @@ services:
       TRUSTPAY_COOKIE_SECURE: "true"
       TRUSTPAY_EXPOSE_OPENAPI: "false"
       TRUSTPAY_ENABLE_INTERNAL_READYZ: "true"
-      TRUSTPAY_EXPECTED_ALEMBIC_REVISION: ${TRUSTPAY_EXPECTED_ALEMBIC_REVISION:-0003_m4_cart_items_grants}
+      TRUSTPAY_EXPECTED_ALEMBIC_REVISION: ${TRUSTPAY_EXPECTED_ALEMBIC_REVISION:-0005_daily_assistant_usage}
       TRUSTPAY_PUBLIC_CONFIRM_ENABLED: ${TRUSTPAY_PUBLIC_CONFIRM_ENABLED:-false}
       TRUSTPAY_SEED_PROFILE: ${TRUSTPAY_SEED_PROFILE:-STEWARD_3M2}
       TRUSTPAY_PROVIDER_MODE: ${TRUSTPAY_PROVIDER_MODE:-mock}

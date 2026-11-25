@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import clock
@@ -31,9 +31,10 @@ from app.modules.agentshield.ports import AuthenticatedContext
 from app.modules.agentshield.risk import detect_draft_risk_signals, detect_turn_risk_signals
 from app.modules.audit.models import SecurityEvent
 from app.modules.conversation.models import Conversation, Message
+from app.modules.identity.assistant_usage import reserve_assistant_usage
 from app.modules.identity.models import DemoSession
 from app.modules.registry.models import Contact
-from app.modules.shared.constants import LLM_SESSION_QUOTA, POLICY_VERSION
+from app.modules.shared.constants import POLICY_VERSION
 from app.modules.transaction.models import DraftVersion, TransactionDraft
 from app.modules.wallet.models import Wallet
 
@@ -118,6 +119,7 @@ async def post_conversation_message(
     *,
     session_id: UUID,
     subject_id: UUID,
+    registered_account: bool,
     conversation_id: UUID,
     text_input: str,
     selected_contact_id: UUID | None,
@@ -259,38 +261,12 @@ async def post_conversation_message(
                 and selected_contact_id in pending_state.pending_contact_option_ids
             )
             if not is_fast_path:
-                quota_res = await db.execute(
-                    text(
-                        """
-                        UPDATE session_usage
-                           SET llm_turns = llm_turns + 1,
-                               updated_at = :now
-                         WHERE session_id = :session_id
-                           AND llm_turns < :max_turns
-                        RETURNING llm_turns
-                        """
-                    ),
-                    {
-                        "session_id": session_id,
-                        "now": now,
-                        "max_turns": LLM_SESSION_QUOTA,
-                    },
+                await reserve_assistant_usage(
+                    db,
+                    session_id=session_id,
+                    registered_account=registered_account,
+                    kind="llm",
                 )
-                if quota_res.first() is None:
-                    await db.execute(
-                        update(Conversation)
-                        .where(
-                            Conversation.session_id == session_id,
-                            Conversation.id == conversation_id,
-                            Conversation.active_turn_id == turn_lease_id,
-                        )
-                        .values(active_turn_id=None, active_turn_started_at=None)
-                    )
-                    raise TrustPayError(
-                        status_code=429,
-                        code="LLM_QUOTA_EXHAUSTED",
-                        message="Đã hết hạn mức lượt trợ lý AI trong phiên demo này.",
-                    )
 
     # Execute LangGraph outside DB lock!
     result: AgentTurnResult | None = None

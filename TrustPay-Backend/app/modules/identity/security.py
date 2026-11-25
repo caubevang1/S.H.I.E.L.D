@@ -9,19 +9,24 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 # Doc 04 §5.2 & Doc 10 §10.7.1: Argon2id m=19 MiB (19456 KiB), t=2, p=1.
-_PIN_HASHER = PasswordHasher(
+_ARGON2_HASHER = PasswordHasher(
     time_cost=2,
     memory_cost=19_456,
     parallelism=1,
     hash_len=32,
     salt_len=16,
 )
+_DUMMY_ARGON2_HASH = _ARGON2_HASHER.hash("trustpay-dummy-timing-shield-2026")
 
 
 @dataclass(frozen=True, slots=True)
 class AuthenticatedSession:
     session_id: UUID
     subject_id: UUID
+    user_id: UUID | None = None
+    auth_session_id: UUID | None = None
+    email: str | None = None
+    display_name: str | None = None
 
 
 def generate_session_token() -> tuple[str, bytes]:
@@ -33,15 +38,28 @@ def hash_session_token(raw_token: str) -> bytes:
     return hashlib.sha256(raw_token.encode("utf-8")).digest()
 
 
+def hash_secret(raw_secret: str) -> str:
+    return _ARGON2_HASHER.hash(raw_secret)
+
+
+def verify_secret(secret_hash: str, candidate: str) -> bool:
+    try:
+        return _ARGON2_HASHER.verify(secret_hash, candidate)
+    except VerifyMismatchError:
+        return False
+
+
+def dummy_verify_secret(candidate: str) -> None:
+    """Constant-time Argon2id work when email is not found to avoid timing oracle."""
+    verify_secret(_DUMMY_ARGON2_HASH, candidate)
+
+
 def hash_demo_pin(pin: str) -> str:
-    return _PIN_HASHER.hash(pin)
+    return hash_secret(pin)
 
 
 def verify_demo_pin(pin_hash: str, candidate_pin: str) -> bool:
-    try:
-        return _PIN_HASHER.verify(pin_hash, candidate_pin)
-    except VerifyMismatchError:
-        return False
+    return verify_secret(pin_hash, candidate_pin)
 
 
 class SlidingWindowRateLimiter:

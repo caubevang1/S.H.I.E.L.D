@@ -11,6 +11,7 @@ servers:
     description: Same-origin HTTPS ingress (Caddy / Next.js rewrite)
 tags:
   - name: Health
+  - name: Auth
   - name: DemoSession
   - name: WalletAndContacts
   - name: Conversation
@@ -38,6 +39,169 @@ paths:
                 $ref: "#/components/schemas/HealthResponseEnvelope"
         "500":
           $ref: "#/components/responses/ErrorInternal"
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      operationId: registerAccount
+      summary: Đăng ký tài khoản mới và cấp ví khởi tạo (Profile A)
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: User registered and authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "409":
+          $ref: "#/components/responses/ErrorConflict"
+        "422":
+          $ref: "#/components/responses/ErrorBusinessValidation"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: loginAccount
+      summary: Đăng nhập bằng email và mật khẩu (Profile A)
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated user session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logoutAccount
+      summary: Đăng xuất và thu hồi phiên hiện tại (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "200":
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentUser
+      summary: Đọc hồ sơ tài khoản đang đăng nhập (Profile R)
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+
+  /api/v1/auth/change-pin:
+    post:
+      tags: [Auth]
+      operationId: changeUserPin
+      summary: Đổi mã PIN thanh toán 6 số (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePinRequest"
+      responses:
+        "200":
+          description: PIN updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdatedFlagResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorPolicyOrCsrf"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+
+  /api/v1/auth/change-password:
+    post:
+      tags: [Auth]
+      operationId: changeUserPassword
+      summary: Đổi mật khẩu đăng nhập (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdatedFlagResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorPolicyOrCsrf"
 
   /api/v1/demo/sessions:
     post:
@@ -135,6 +299,83 @@ paths:
         "503":
           $ref: "#/components/responses/ErrorApiUnavailable"
 
+  /api/v1/wallet/topup:
+    post:
+      tags: [WalletAndContacts]
+      operationId: topupWallet
+      summary: Nạp tiền vào ví tài khoản (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WalletTopupRequest"
+      responses:
+        "200":
+          description: Wallet topped up atomically
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalletTopupResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "422":
+          $ref: "#/components/responses/ErrorBusinessValidation"
+
+  /api/v1/wallet/bills:
+    get:
+      tags: [WalletAndContacts]
+      operationId: listWalletBills
+      summary: Danh sách hóa đơn của tài khoản (Profile R)
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: Scoped bills list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalletBillsResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+
+  /api/v1/wallet/activity:
+    get:
+      tags: [WalletAndContacts]
+      operationId: listWalletActivity
+      summary: Lịch sử dòng tiền tổng hợp (chi, nhận P2P, nạp ví) (Profile R)
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Wallet activity items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalletActivityResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+
   /api/v1/contacts:
     get:
       tags: [WalletAndContacts]
@@ -169,6 +410,67 @@ paths:
           $ref: "#/components/responses/ErrorAuthRequired"
         "503":
           $ref: "#/components/responses/ErrorApiUnavailable"
+    post:
+      tags: [WalletAndContacts]
+      operationId: createContact
+      summary: Thêm người nhận mới vào danh bạ (hỗ trợ liên kết P2P qua email) (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateContactRequest"
+      responses:
+        "201":
+          description: Contact created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactSingleResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "422":
+          $ref: "#/components/responses/ErrorBusinessValidation"
+
+  /api/v1/contacts/{id}:
+    delete:
+      tags: [WalletAndContacts]
+      operationId: deleteContact
+      summary: Xóa/vô hiệu hóa người nhận khỏi danh bạ (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidString"
+      responses:
+        "200":
+          description: Contact deactivated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteContactResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
 
   /api/v1/conversations:
     post:
@@ -884,7 +1186,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     ErrorRateLimited:
-      description: Rate limit or session quota exhausted
+      description: Rate limit or daily account/legacy session quota exhausted
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -1027,6 +1329,9 @@ components:
         - PROVIDER_UNAVAILABLE
         - PROVIDER_TIMEOUT
         - AGENT_OUTPUT_INVALID
+        - EMAIL_ALREADY_EXISTS
+        - INVALID_CREDENTIALS
+        - RECIPIENT_USER_NOT_FOUND
 
     ResponseMeta:
       type: object
@@ -1159,6 +1464,318 @@ components:
         maskedAccount:
           type: string
           minLength: 1
+        isTrustPayUser:
+          type: boolean
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, displayName, password, pin]
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 120
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 80
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        pin:
+          type: string
+          pattern: "^[0-9]{6}$"
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 120
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    ChangePinRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPin, newPin]
+      properties:
+        currentPin:
+          type: string
+          pattern: "^[0-9]{6}$"
+        newPin:
+          type: string
+          pattern: "^[0-9]{6}$"
+
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+
+    UserProfile:
+      type: object
+      additionalProperties: false
+      required: [userId, email, displayName, walletId, isRegistered, createdAt]
+      properties:
+        userId:
+          $ref: "#/components/schemas/UuidString"
+        email:
+          type: ["string", "null"]
+        displayName:
+          type: string
+        walletId:
+          type: ["string", "null"]
+        isRegistered:
+          type: boolean
+        createdAt:
+          type: ["string", "null"]
+
+    AuthSessionResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [user, expiresAt]
+          properties:
+            user:
+              $ref: "#/components/schemas/UserProfile"
+            expiresAt:
+              $ref: "#/components/schemas/UtcDateTime"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    UserProfileResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/UserProfile"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    LogoutResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [loggedOut]
+          properties:
+            loggedOut:
+              type: boolean
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    UpdatedFlagResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [updated]
+          properties:
+            updated:
+              type: boolean
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    WalletTopupRequest:
+      type: object
+      additionalProperties: false
+      required: [amountVnd]
+      properties:
+        amountVnd:
+          type: integer
+          minimum: 10000
+          maximum: 50000000
+        note:
+          type: string
+          maxLength: 140
+
+    WalletTopupResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [topupId, walletId, amountVnd, balanceVnd, currency, note, createdAt]
+          properties:
+            topupId:
+              $ref: "#/components/schemas/UuidString"
+            walletId:
+              $ref: "#/components/schemas/UuidString"
+            amountVnd:
+              type: integer
+            balanceVnd:
+              $ref: "#/components/schemas/NonNegativeVnd"
+            currency:
+              type: string
+              const: VND
+            note:
+              type: string
+            createdAt:
+              $ref: "#/components/schemas/UtcDateTime"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    WalletBillItem:
+      type: object
+      additionalProperties: false
+      required: [billId, merchantName, periodKey, amountVnd, status, paidAt]
+      properties:
+        billId:
+          $ref: "#/components/schemas/UuidString"
+        merchantName:
+          type: string
+        periodKey:
+          type: string
+        amountVnd:
+          type: integer
+        status:
+          type: string
+          enum: [UNPAID, PAID]
+        paidAt:
+          type: ["string", "null"]
+
+    WalletBillsResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/WalletBillItem"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    WalletActivityItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - transactionId
+        - direction
+        - operation
+        - counterpartyName
+        - amountVnd
+        - currency
+        - note
+        - status
+        - occurredAt
+      properties:
+        id:
+          $ref: "#/components/schemas/UuidString"
+        transactionId:
+          type: ["string", "null"]
+        direction:
+          type: string
+          enum: [OUTGOING, INCOMING, TOPUP]
+        operation:
+          type: string
+          enum: [TRANSFER, PAY_BILL, CINEMA_CHECKOUT, TOPUP]
+        counterpartyName:
+          type: string
+        amountVnd:
+          type: integer
+        currency:
+          type: string
+          const: VND
+        note:
+          type: string
+        status:
+          type: string
+        occurredAt:
+          $ref: "#/components/schemas/UtcDateTime"
+
+    WalletActivityResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/WalletActivityItem"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    CreateContactRequest:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 60
+        recipientEmail:
+          type: ["string", "null"]
+        accountLabel:
+          type: ["string", "null"]
+
+    ContactSingleResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/ContactOption"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+
+    DeleteContactResponseEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [deleted, contactId]
+          properties:
+            deleted:
+              type: boolean
+            contactId:
+              $ref: "#/components/schemas/UuidString"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
 
     ContactListData:
       type: object

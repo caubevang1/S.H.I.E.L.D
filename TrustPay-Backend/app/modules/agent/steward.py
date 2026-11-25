@@ -306,7 +306,7 @@ def format_steward_answer(
     if draft_created_label:
         parts.append(
             f"Mình đã chuẩn bị 1 bản nháp {draft_created_label}. "
-            "Ví chưa bị trừ tiền — hãy kiểm tra Trusted Draft Card và xác nhận bằng Demo PIN."
+            "Ví chưa bị trừ tiền. Hãy xem lại giao dịch rồi xác nhận bằng mã PIN."
         )
     else:
         parts.append("Ví chưa bị trừ tiền (0 đ thay đổi sổ cái).")

@@ -223,7 +223,7 @@ async def test_vt02_and_vt03_protected_transfer_vertical_slice_pg16() -> None:
             cookie_secure=True,
             expose_openapi=False,
             enable_internal_readyz=True,
-            expected_alembic_revision="0003_m4_cart_items_grants",
+            expected_alembic_revision="0005_daily_assistant_usage",
             public_confirm_enabled=True,
             seed_profile="STANDARD_10M",
             mandate_hmac_key="integration-test-mandate-hmac-key-32bytes!",

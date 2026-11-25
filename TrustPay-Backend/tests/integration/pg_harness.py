@@ -19,7 +19,7 @@ from sqlalchemy import URL, create_engine, text
 from sqlalchemy.pool import NullPool
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-REVISION = "0003_m4_cart_items_grants"
+REVISION = "0005_daily_assistant_usage"
 
 
 @dataclass(frozen=True, slots=True)
