@@ -1,6 +1,9 @@
 import ast
 from pathlib import Path
 
+from app.core.config import Settings
+from app.main import create_app
+
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 AGENT_DIR = BACKEND_ROOT / "app" / "modules" / "agent"
 APP_DIR = BACKEND_ROOT / "app"
@@ -86,3 +89,104 @@ def test_protected_app_contains_no_arena_or_shield_off_references() -> None:
             assert term not in source, (
                 f"Isolation violation in {rel}: forbidden Arena/OFF reference '{term}'"
             )
+
+
+def test_tool_gateway_has_no_confirm_policy_mandate_or_ledger_write_imports() -> None:
+    """Enforce VT-12 / Doc 10 §10.6: ToolGateway cannot import confirm/policy/mandate/ledger."""
+    gateway_file = APP_DIR / "modules" / "agentshield" / "gateway.py"
+    tree = ast.parse(gateway_file.read_text(encoding="utf-8"), filename=str(gateway_file))
+
+    forbidden_modules = (
+        "app.modules.transaction.confirm_service",
+        "app.modules.transaction.reconciliation",
+        "app.modules.agentshield.policy",
+        "app.modules.ledger",
+        "app.modules.identity.security",
+    )
+    forbidden_mandate_symbols = {
+        "compute_mandate_mac",
+        "verify_mandate_mac",
+        "compute_confirmation_fingerprint",
+        "parse_idempotency_key_digest",
+    }
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                for forbidden in forbidden_modules:
+                    assert not (
+                        alias.name == forbidden or alias.name.startswith(f"{forbidden}.")
+                    ), f"Gateway import violation: {alias.name}"
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for forbidden in forbidden_modules:
+                assert not (
+                    node.module == forbidden or node.module.startswith(f"{forbidden}.")
+                ), f"Gateway import violation: {node.module}"
+            if node.module == "app.modules.agentshield.mandate":
+                imported_names = {a.name for a in node.names}
+                overlap = imported_names & forbidden_mandate_symbols
+                assert not overlap, f"Gateway imported forbidden mandate symbols: {overlap}"
+        elif isinstance(node, ast.ClassDef) and node.name == "ToolGateway":
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    lower_name = item.name.lower()
+                    for forbidden_verb in (
+                        "confirm",
+                        "approve",
+                        "sign",
+                        "debit",
+                        "credit",
+                        "execute",
+                        "reconcil",
+                        "verify_pin",
+                    ):
+                        assert forbidden_verb not in lower_name, (
+                            f"ToolGateway exposes forbidden method '{item.name}'"
+                        )
+
+
+def test_public_app_route_inventory_has_no_bypass_or_arena_routes() -> None:
+    """Enforce VT-12 / Doc 07: app routes exactly match contract with zero internal/Arena bypass."""
+    expected_m3_routes = {
+        ("GET", "/healthz"),
+        ("GET", "/readyz"),
+        ("POST", "/api/v1/demo/sessions"),
+        ("POST", "/api/v1/demo/reset"),
+        ("GET", "/api/v1/wallet"),
+        ("GET", "/api/v1/contacts"),
+        ("POST", "/api/v1/conversations"),
+        ("POST", "/api/v1/conversations/{conversation_id}/messages"),
+        ("GET", "/api/v1/drafts/{draft_id}"),
+        ("PATCH", "/api/v1/drafts/{draft_id}"),
+        ("POST", "/api/v1/drafts/{draft_id}/cancel"),
+        ("POST", "/api/v1/drafts/{draft_id}/confirm"),
+        ("GET", "/api/v1/confirmations/status"),
+        ("GET", "/api/v1/transactions/{transaction_id}"),
+        ("GET", "/api/v1/transactions"),
+        ("GET", "/api/v1/security/events"),
+    }
+
+    app = create_app(
+        Settings(
+            environment="test",
+            enable_internal_readyz=False,
+            expose_openapi=False,
+        ),
+        use_null_pool=True,
+    )
+    assert app.openapi_url is None
+    assert app.docs_url is None
+    assert app.redoc_url is None
+
+    spec = app.openapi()
+    routes: set[tuple[str, str]] = set()
+    for path, methods in spec["paths"].items():
+        for method in methods:
+            if method.lower() in {"get", "post", "patch", "put", "delete"}:
+                routes.add((method.upper(), path))
+
+    assert routes == expected_m3_routes
+    for _, path in routes:
+        lower = path.lower()
+        for banned in ("arena", "shield", "reconcil", "admin", "debug", "override", "docs"):
+            assert banned not in lower, f"Forbidden route path found: {path}"

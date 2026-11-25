@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core import clock
 from app.core.errors import TrustPayError
 from app.modules.agent.graph import build_agent_graph
 from app.modules.agent.nodes import TurnInput
@@ -26,7 +27,6 @@ from app.modules.audit.models import SecurityEvent
 from app.modules.conversation.models import Conversation, Message
 from app.modules.identity.models import DemoSession
 from app.modules.shared.constants import LLM_SESSION_QUOTA, POLICY_VERSION
-from app.modules.transaction.draft_service import db_clock
 from app.modules.transaction.models import TransactionDraft
 
 CONVERSATION_LEASE_SECONDS = 35
@@ -79,7 +79,7 @@ async def create_conversation(
         sess = (
             await db.execute(select(DemoSession).where(DemoSession.id == session_id))
         ).scalar_one_or_none()
-        now = await db_clock(db)
+        now = await clock.db_clock(db)
         if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
             raise TrustPayError(
                 status_code=401,
@@ -144,7 +144,7 @@ async def post_conversation_message(
             sess = (
                 await db.execute(select(DemoSession).where(DemoSession.id == session_id))
             ).scalar_one_or_none()
-            now = await db_clock(db)
+            now = await clock.db_clock(db)
             if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
                 raise TrustPayError(
                     status_code=401,
@@ -329,7 +329,7 @@ async def post_conversation_message(
 
     async with session_factory() as db:
         async with db.begin():
-            now_end = await db_clock(db)
+            now_end = await clock.db_clock(db)
             user_ts = now_end
             assistant_ts = now_end + timedelta(microseconds=1)
             db.add(

@@ -152,13 +152,28 @@ export async function mockApiDispatch<T>(
     if (!mockDraft) {
       throw new TrustPayApiError({ status: 404, code: "RESOURCE_NOT_FOUND", message: "Không tìm thấy bản nháp." });
     }
-    const patch = body as { expectedVersion: number; note?: string; amountVnd?: number };
+    const patch = body as { expectedVersion: number; note?: string; contactId?: string; amountVnd?: number };
+    const nextContact = patch.contactId
+      ? MOCK_CONTACTS.find((c) => c.contactId === patch.contactId) ?? null
+      : null;
+    if (patch.contactId && !nextContact) {
+      throw new TrustPayApiError({ status: 404, code: "RESOURCE_NOT_FOUND", message: "Không tìm thấy người nhận." });
+    }
+    const nextAmount = patch.amountVnd ?? mockDraft.amountVnd;
     mockDraft = {
       ...mockDraft,
       version: patch.expectedVersion + 1,
       note: patch.note ?? mockDraft.note,
-      amountVnd: patch.amountVnd ?? mockDraft.amountVnd,
-      totalVnd: patch.amountVnd ?? mockDraft.totalVnd,
+      recipient: nextContact
+        ? {
+            type: "CONTACT",
+            id: nextContact.contactId,
+            displayName: nextContact.displayName,
+            maskedAccount: nextContact.maskedAccount,
+          }
+        : mockDraft.recipient,
+      amountVnd: nextAmount,
+      totalVnd: nextAmount,
     };
     return mockDraft as T;
   }

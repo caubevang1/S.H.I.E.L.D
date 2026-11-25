@@ -4,9 +4,10 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.core.errors import TrustPayError
 from app.modules.agentshield.guardian import sanitize_user_text
 from app.modules.agentshield.mandate import format_utc_datetime, sha256_canonical
@@ -33,9 +34,7 @@ MAX_VERSION = 2_147_483_647
 
 
 async def db_clock(db: AsyncSession) -> datetime:
-    res: object = (await db.execute(text("SELECT clock_timestamp()"))).scalar_one()
-    assert isinstance(res, datetime)
-    return res
+    return await clock.db_clock(db)
 
 
 def build_transfer_snapshot(
@@ -141,7 +140,7 @@ async def create_transfer_draft(
             select(DemoSession).where(DemoSession.id == session_id).with_for_update()
         )
     ).scalar_one_or_none()
-    now = await db_clock(db)
+    now = await clock.db_clock(db)
     if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
         raise TrustPayError(
             status_code=401,
@@ -155,7 +154,6 @@ async def create_transfer_draft(
             .where(
                 Contact.session_id == session_id,
                 Contact.id == contact_id,
-                Contact.status == "ACTIVE",
             )
             .with_for_update(read=True)
         )
@@ -165,6 +163,12 @@ async def create_transfer_draft(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy người nhận hợp lệ trong phiên.",
+        )
+    if contact.status != "ACTIVE":
+        raise TrustPayError(
+            status_code=403,
+            code="PAYEE_NOT_ALLOWED",
+            message="Người nhận không còn hoạt động trong phiên hiện tại.",
         )
 
     source_wallet = (
@@ -324,7 +328,7 @@ async def get_draft_view(
             )
         ).scalar_one_or_none()
 
-    now = await db_clock(db)
+    now = await clock.db_clock(db)
     effective_status = draft.status
     if (
         draft.status == "AWAITING_CONFIRMATION"
@@ -381,6 +385,14 @@ async def patch_transfer_draft(
                 select(DemoSession).where(DemoSession.id == session_id).with_for_update()
             )
         ).scalar_one_or_none()
+        now = await clock.db_clock(db)
+        if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
+            raise TrustPayError(
+                status_code=401,
+                code="AUTH_REQUIRED",
+                message="Phiên demo không hợp lệ hoặc đã hết hạn.",
+            )
+
         draft = (
             await db.execute(
                 select(TransactionDraft)
@@ -475,30 +487,46 @@ async def patch_transfer_draft(
                 .where(
                     Contact.session_id == session_id,
                     Contact.id == target_contact_id,
-                    Contact.status == "ACTIVE",
                 )
                 .with_for_update(read=True)
             )
         ).scalar_one_or_none()
-
-        now = await db_clock(db)
-        if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
+        if contact is None:
             raise TrustPayError(
-                status_code=401,
-                code="AUTH_REQUIRED",
-                message="Phiên demo không hợp lệ hoặc đã hết hạn.",
+                status_code=404,
+                code="RESOURCE_NOT_FOUND",
+                message="Không tìm thấy người nhận trong phiên hiện tại.",
             )
+        if contact.status != "ACTIVE":
+            raise TrustPayError(
+                status_code=403,
+                code="PAYEE_NOT_ALLOWED",
+                message="Người nhận không còn hoạt động trong phiên hiện tại.",
+            )
+
+        dest_wallet = (
+            await db.execute(
+                select(Wallet).where(
+                    Wallet.session_id == session_id,
+                    Wallet.id == contact.target_wallet_id,
+                    Wallet.kind == "PAYEE",
+                    Wallet.status == "ACTIVE",
+                )
+            )
+        ).scalar_one_or_none()
+        if dest_wallet is None or dest_wallet.id == current_ver_row.source_wallet_id:
+            raise TrustPayError(
+                status_code=403,
+                code="PAYEE_NOT_ALLOWED",
+                message="Ví người nhận không hợp lệ trong phiên hiện tại.",
+            )
+
+        now = await clock.db_clock(db)
         if draft.status == "EXPIRED" or draft.expires_at <= now:
             raise TrustPayError(
                 status_code=409,
                 code="DRAFT_EXPIRED",
                 message="Bản nháp đã hết hạn.",
-            )
-        if contact is None:
-            raise TrustPayError(
-                status_code=403,
-                code="PAYEE_NOT_ALLOWED",
-                message="Người nhận không hợp lệ hoặc không thuộc phiên.",
             )
 
         new_amount = current_ver_row.amount_vnd if amount_vnd is None else amount_vnd
@@ -512,7 +540,7 @@ async def patch_transfer_draft(
             draft_id=draft.id,
             version=draft.current_version,
             source_wallet_id=current_ver_row.source_wallet_id,
-            destination_wallet_id=contact.target_wallet_id,
+            destination_wallet_id=dest_wallet.id,
             contact_id=contact.id,
             contact_version=contact.version,
             contact_display_name=contact.display_name,
@@ -542,7 +570,7 @@ async def patch_transfer_draft(
             draft_id=draft.id,
             version=next_version,
             source_wallet_id=current_ver_row.source_wallet_id,
-            destination_wallet_id=contact.target_wallet_id,
+            destination_wallet_id=dest_wallet.id,
             contact_id=contact.id,
             contact_version=contact.version,
             contact_display_name=contact.display_name,
@@ -557,7 +585,7 @@ async def patch_transfer_draft(
             version=next_version,
             operation="TRANSFER",
             source_wallet_id=current_ver_row.source_wallet_id,
-            destination_wallet_id=contact.target_wallet_id,
+            destination_wallet_id=dest_wallet.id,
             contact_id=contact.id,
             contact_version=contact.version,
             bill_id=None,
@@ -638,6 +666,14 @@ async def cancel_draft(
                 select(DemoSession).where(DemoSession.id == session_id).with_for_update()
             )
         ).scalar_one_or_none()
+        now = await clock.db_clock(db)
+        if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
+            raise TrustPayError(
+                status_code=401,
+                code="AUTH_REQUIRED",
+                message="Phiên demo không hợp lệ hoặc đã hết hạn.",
+            )
+
         draft = (
             await db.execute(
                 select(TransactionDraft)
@@ -691,14 +727,7 @@ async def cancel_draft(
                 )
             ).scalar_one_or_none()
 
-        now = await db_clock(db)
-        if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
-            raise TrustPayError(
-                status_code=401,
-                code="AUTH_REQUIRED",
-                message="Phiên demo không hợp lệ hoặc đã hết hạn.",
-            )
-
+        now = await clock.db_clock(db)
         if draft.status == "CANCELLED":
             return {
                 "draftId": str(draft.id),

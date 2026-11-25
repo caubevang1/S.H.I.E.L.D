@@ -16,12 +16,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DemoNotice } from "@/components/shared/demo-notice";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { trustPayClient } from "@/lib/api/client";
+import { setGlobalAuthRequiredHandler, trustPayClient } from "@/lib/api/client";
 import { formatUtcToVnTime, formatVnd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -44,11 +44,23 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const [resetting, setResetting] = useState(false);
   const [sessionEpoch, setSessionEpoch] = useState(0);
 
+  useEffect(() => {
+    setGlobalAuthRequiredHandler(() => {
+      queryClient.clear();
+      setSessionEpoch((prev) => prev + 1);
+      router.replace("/");
+    });
+    return () => {
+      setGlobalAuthRequiredHandler(null);
+    };
+  }, [queryClient, router]);
+
   const walletQuery = useQuery({
     queryKey: ["wallet"],
     queryFn: () =>
       trustPayClient.getWallet(() => {
         queryClient.clear();
+        setSessionEpoch((prev) => prev + 1);
         router.replace("/");
       }),
   });

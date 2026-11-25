@@ -61,6 +61,12 @@ def evaluate_transfer_policy(
     if session_status != "ACTIVE" or now >= session_expires_at:
         return PolicyDecisionResult(decision="BLOCK", reason_code="AUTH_REQUIRED")
 
+    if mandate_status == "CONSUMED":
+        return PolicyDecisionResult(decision="BLOCK", reason_code="MANDATE_CONSUMED")
+
+    if mandate_status == "EXPIRED":
+        return PolicyDecisionResult(decision="BLOCK", reason_code="MANDATE_EXPIRED")
+
     if mandate_status != "ISSUED":
         return PolicyDecisionResult(decision="BLOCK", reason_code="MANDATE_INVALID")
 

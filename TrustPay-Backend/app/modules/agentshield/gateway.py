@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core import clock
 from app.core.errors import TrustPayError
 from app.modules.agentshield.mandate import format_utc_datetime
 from app.modules.agentshield.ports import AuthenticatedContext
@@ -14,7 +15,7 @@ from app.modules.identity.models import DemoSession
 from app.modules.registry.models import Bill, Cart, CatalogItem, Contact, Merchant
 from app.modules.registry.service import normalize_vietnamese_name
 from app.modules.shared.constants import MAX_TRANSFER_VND
-from app.modules.transaction.draft_service import create_transfer_draft, db_clock
+from app.modules.transaction.draft_service import create_transfer_draft
 from app.modules.transaction.models import Receipt, Transaction
 from app.modules.wallet.service import get_user_wallet
 
@@ -62,7 +63,7 @@ class ToolGateway:
         sess = (
             await db.execute(select(DemoSession).where(DemoSession.id == session_id))
         ).scalar_one_or_none()
-        now = await db_clock(db)
+        now = await clock.db_clock(db)
         if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
             raise TrustPayError(
                 status_code=401,
@@ -319,6 +320,18 @@ class ToolGateway:
                 status_code=422,
                 code="BUSINESS_VALIDATION_FAILED",
                 message="Số tiền không hợp lệ.",
+            )
+        if raw_amount < 1:
+            raise TrustPayError(
+                status_code=422,
+                code="BUSINESS_VALIDATION_FAILED",
+                message="Số tiền giao dịch phải là số nguyên dương VND.",
+            )
+        if raw_amount > MAX_TRANSFER_VND:
+            raise TrustPayError(
+                status_code=422,
+                code="OVER_LIMIT",
+                message="Số tiền vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
             )
         raw_note = payload.get("note", "")
         if not isinstance(raw_note, str):

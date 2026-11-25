@@ -1,11 +1,13 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.core.config import Settings
 from app.core.errors import TrustPayError
+from app.modules.audit.models import SecurityEvent
 from app.modules.identity.models import DemoSession
 from app.modules.identity.security import (
     AuthenticatedSession,
@@ -14,6 +16,7 @@ from app.modules.identity.security import (
     hash_session_token,
 )
 from app.modules.identity.seed import seed_demo_session
+from app.modules.shared.constants import POLICY_VERSION
 from app.modules.transaction.models import ConfirmationRequest, Mandate, TransactionDraft
 
 
@@ -28,7 +31,6 @@ async def authenticate_cookie(
     if not raw_token:
         return None
     digest = hash_session_token(raw_token)
-    now = datetime.now(UTC)
     stmt = select(
         DemoSession.id,
         DemoSession.subject_id,
@@ -36,6 +38,7 @@ async def authenticate_cookie(
         DemoSession.expires_at,
     ).where(DemoSession.token_digest == digest)
     row = (await db.execute(stmt)).one_or_none()
+    now = await clock.db_clock(db)
     await db.rollback()
     if row is None:
         return None
@@ -60,14 +63,14 @@ async def create_session(
                 message="Phiên demo hiện tại vẫn đang hoạt động.",
             )
 
-    now = datetime.now(UTC)
-    expires_at = now + timedelta(seconds=settings.session_ttl_seconds)
     session_id = uuid4()
     subject_id = uuid4()
     raw_token, token_digest = generate_session_token()
     pin_hash = hash_demo_pin(settings.demo_pin)
 
     async with db.begin():
+        now = await clock.db_clock(db)
+        expires_at = now + timedelta(seconds=settings.session_ttl_seconds)
         db.add(
             DemoSession(
                 id=session_id,
@@ -92,20 +95,21 @@ async def reset_session(
     settings: Settings,
     current_session: AuthenticatedSession,
 ) -> tuple[str, datetime]:
-    now = datetime.now(UTC)
-    expires_at = now + timedelta(seconds=settings.session_ttl_seconds)
     new_session_id = uuid4()
     new_subject_id = uuid4()
     raw_token, token_digest = generate_session_token()
     pin_hash = hash_demo_pin(settings.demo_pin)
 
     async with db.begin():
-        stmt = (
-            select(DemoSession)
-            .where(DemoSession.id == current_session.session_id)
-            .with_for_update()
-        )
-        old_row = (await db.execute(stmt)).scalar_one_or_none()
+        # §4.1 lock order: demo_sessions -> transaction_drafts -> confirmation_requests -> mandates
+        old_row = (
+            await db.execute(
+                select(DemoSession)
+                .where(DemoSession.id == current_session.session_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        now = await clock.db_clock(db)
         if old_row is None or old_row.status != "ACTIVE" or old_row.expires_at <= now:
             raise TrustPayError(
                 status_code=401,
@@ -115,32 +119,67 @@ async def reset_session(
         old_row.status = "REVOKED"
         old_row.revoked_at = now
 
-        await db.execute(
-            update(Mandate)
-            .where(Mandate.session_id == current_session.session_id, Mandate.status == "ISSUED")
-            .values(status="REVOKED")
-        )
-        await db.execute(
-            update(ConfirmationRequest)
-            .where(
-                ConfirmationRequest.session_id == current_session.session_id,
-                ConfirmationRequest.status == "PENDING",
+        drafts = (
+            await db.execute(
+                select(TransactionDraft)
+                .where(TransactionDraft.session_id == current_session.session_id)
+                .order_by(TransactionDraft.id.asc())
+                .with_for_update()
             )
-            .values(
-                status="CANCELLED",
-                reason_code="CONFIRMATION_CANCELLED",
-                finalized_at=now,
-            )
-        )
-        await db.execute(
-            update(TransactionDraft)
-            .where(
-                TransactionDraft.session_id == current_session.session_id,
-                TransactionDraft.status == "AWAITING_CONFIRMATION",
-            )
-            .values(status="CANCELLED")
-        )
+        ).scalars().all()
+        draft_corr_map = {d.id: d.correlation_id for d in drafts}
+        for d in drafts:
+            if d.status == "AWAITING_CONFIRMATION":
+                d.status = "CANCELLED"
 
+        pending_reqs = (
+            await db.execute(
+                select(ConfirmationRequest)
+                .where(
+                    ConfirmationRequest.session_id == current_session.session_id,
+                    ConfirmationRequest.status == "PENDING",
+                )
+                .order_by(ConfirmationRequest.id.asc())
+                .with_for_update()
+            )
+        ).scalars().all()
+        for req in pending_reqs:
+            req.status = "CANCELLED"
+            req.reason_code = "CONFIRMATION_CANCELLED"
+            req.finalized_at = now
+            corr_id = draft_corr_map.get(req.draft_id, req.id)
+            db.add(
+                SecurityEvent(
+                    id=uuid4(),
+                    session_id=current_session.session_id,
+                    correlation_id=corr_id,
+                    source="AGENT_SHIELD",
+                    action="CONFIRMATION_FINALIZED",
+                    decision="BLOCK",
+                    reason_code="CONFIRMATION_CANCELLED",
+                    policy_version=POLICY_VERSION,
+                    snapshot_hash=None,
+                    transaction_id=None,
+                    safe_metadata={"confirmationStatus": "CANCELLED", "reason": "SESSION_RESET"},
+                    created_at=now,
+                )
+            )
+
+        issued_mandates = (
+            await db.execute(
+                select(Mandate)
+                .where(
+                    Mandate.session_id == current_session.session_id,
+                    Mandate.status == "ISSUED",
+                )
+                .order_by(Mandate.id.asc())
+                .with_for_update()
+            )
+        ).scalars().all()
+        for mandate in issued_mandates:
+            mandate.status = "REVOKED"
+
+        expires_at = now + timedelta(seconds=settings.session_ttl_seconds)
         db.add(
             DemoSession(
                 id=new_session_id,

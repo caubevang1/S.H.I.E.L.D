@@ -9,6 +9,7 @@ import type {
   DemoSessionData,
   DraftData,
   Operation,
+  PolicyDecision,
   ReceiptDto,
   SecurityEventItem,
   TransactionSummaryItem,
@@ -27,6 +28,22 @@ const DEADLINE_MS: Record<RequestDeadlineKind, number> = {
 };
 
 const IS_DEV_MOCK_MODE = process.env.NEXT_PUBLIC_MOCK_API === "true";
+
+let globalAuthRequiredHandler: (() => void) | null = null;
+
+export function setGlobalAuthRequiredHandler(handler: (() => void) | null): void {
+  globalAuthRequiredHandler = handler;
+}
+
+function handleUnauthorized(path: string, localHandler?: () => void): void {
+  if (localHandler) {
+    localHandler();
+    return;
+  }
+  if (path !== "/api/v1/demo/sessions" && globalAuthRequiredHandler) {
+    globalAuthRequiredHandler();
+  }
+}
 
 async function requestJson<T>(
   path: string,
@@ -71,7 +88,10 @@ async function requestJson<T>(
       body: bodyInit,
       signal: combinedSignal,
     });
-  } catch {
+  } catch (err) {
+    if (options.signal?.aborted) {
+      throw err;
+    }
     throw new TrustPayApiError({
       status: 0,
       code: "NETWORK_OR_TIMEOUT",
@@ -100,8 +120,8 @@ async function requestJson<T>(
   if (!response.ok) {
     const errEnv = payload as ApiErrorEnvelope;
     const code = errEnv?.error?.code ?? "INTERNAL_ERROR";
-    if (response.status === 401 && options.onAuthRequired) {
-      options.onAuthRequired();
+    if (response.status === 401) {
+      handleUnauthorized(path, options.onAuthRequired);
     }
     throw new TrustPayApiError({
       status: response.status,
@@ -114,6 +134,13 @@ async function requestJson<T>(
   }
 
   return (payload as ApiEnvelope<T>).data;
+}
+
+export interface SecurityEventsQueryParams {
+  cursor?: string;
+  correlationId?: string;
+  decision?: PolicyDecision;
+  limit?: number;
 }
 
 export const trustPayClient = {
@@ -196,8 +223,13 @@ export const trustPayClient = {
         isNetworkOrTimeout: true,
       });
     }
-    const json = (await res.json()) as ApiEnvelope<{ transcript: string; durationMs: number }> | ApiErrorEnvelope;
+    const json = (await res.json()) as
+      | ApiEnvelope<{ transcript: string; durationMs: number }>
+      | ApiErrorEnvelope;
     if (!res.ok) {
+      if (res.status === 401) {
+        handleUnauthorized("/api/v1/voice/transcriptions");
+      }
       const err = json as ApiErrorEnvelope;
       throw new TrustPayApiError({
         status: res.status,
@@ -226,6 +258,9 @@ export const trustPayClient = {
       signal: combinedSignal,
     });
     if (!res.ok) {
+      if (res.status === 401) {
+        handleUnauthorized("/api/v1/voice/speech");
+      }
       const err = (await res.json()) as ApiErrorEnvelope;
       throw new TrustPayApiError({
         status: res.status,
@@ -254,7 +289,10 @@ export const trustPayClient = {
     });
   },
 
-  cancelDraft(draftId: string, expectedVersion: number): Promise<{ draftId: string; version: number; status: "CANCELLED" }> {
+  cancelDraft(
+    draftId: string,
+    expectedVersion: number
+  ): Promise<{ draftId: string; version: number; status: "CANCELLED" }> {
     return requestJson(`/api/v1/drafts/${draftId}/cancel`, {
       method: "POST",
       deadlineKind: "read",
@@ -275,21 +313,30 @@ export const trustPayClient = {
     });
   },
 
-  getConfirmationStatus(operation: Operation, idempotencyKey: string): Promise<ConfirmationResult> {
+  getConfirmationStatus(
+    operation: Operation,
+    idempotencyKey: string,
+    signal?: AbortSignal
+  ): Promise<ConfirmationResult> {
     return requestJson<ConfirmationResult>(
       `/api/v1/confirmations/status?operation=${encodeURIComponent(operation)}`,
       {
         method: "GET",
         deadlineKind: "read",
         headers: { "Idempotency-Key": idempotencyKey },
+        signal,
       }
     );
   },
 
-  getTransaction(transactionId: string): Promise<{ transactionId: string; status: "SUCCEEDED"; receipt: ReceiptDto }> {
+  getTransaction(
+    transactionId: string,
+    signal?: AbortSignal
+  ): Promise<{ transactionId: string; status: "SUCCEEDED"; receipt: ReceiptDto }> {
     return requestJson(`/api/v1/transactions/${transactionId}`, {
       method: "GET",
       deadlineKind: "read",
+      signal,
     });
   },
 
@@ -301,9 +348,20 @@ export const trustPayClient = {
     });
   },
 
-  listSecurityEvents(cursor?: string): Promise<{ items: SecurityEventItem[]; page: CursorPage }> {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
-    return requestJson(`/api/v1/security/events${query}`, {
+  listSecurityEvents(
+    paramsOrCursor?: SecurityEventsQueryParams | string
+  ): Promise<{ items: SecurityEventItem[]; page: CursorPage }> {
+    const params: SecurityEventsQueryParams =
+      typeof paramsOrCursor === "string"
+        ? { cursor: paramsOrCursor }
+        : (paramsOrCursor ?? {});
+    const search = new URLSearchParams();
+    if (params.limit !== undefined) search.set("limit", String(params.limit));
+    if (params.cursor) search.set("cursor", params.cursor);
+    if (params.correlationId) search.set("correlationId", params.correlationId);
+    if (params.decision) search.set("decision", params.decision);
+    const qs = search.toString();
+    return requestJson(`/api/v1/security/events${qs ? `?${qs}` : ""}`, {
       method: "GET",
       deadlineKind: "read",
     });

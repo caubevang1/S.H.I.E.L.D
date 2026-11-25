@@ -39,7 +39,7 @@ class PatchDraftRequestDto(StrictModel):
     expectedVersion: PositiveVersion
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=140)] | None = None
     contactId: UuidPattern | None = None
-    amountVnd: Annotated[int, Field(ge=1, le=5_000_000)] | None = None
+    amountVnd: Annotated[int, Field(ge=1, le=9_223_372_036_854_775_807)] | None = None
     cartItems: Annotated[list[CartItemPatchDto], Field(min_length=1)] | None = None
 
 

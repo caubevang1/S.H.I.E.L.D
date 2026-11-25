@@ -325,6 +325,22 @@ def test_agentshield_policy_allow_and_deny_matrix() -> None:
     assert res_snap.decision == "BLOCK"
     assert res_snap.reason_code == "SNAPSHOT_CHANGED"
 
+    # Consumed / expired / revoked mandate statuses -> distinct reason codes
+    consumed = {**base_kwargs, "mandate_status": "CONSUMED"}
+    res_consumed = evaluate_transfer_policy(**consumed)  # type: ignore[arg-type]
+    assert res_consumed.decision == "BLOCK"
+    assert res_consumed.reason_code == "MANDATE_CONSUMED"
+
+    expired_status = {**base_kwargs, "mandate_status": "EXPIRED"}
+    res_exp_status = evaluate_transfer_policy(**expired_status)  # type: ignore[arg-type]
+    assert res_exp_status.decision == "BLOCK"
+    assert res_exp_status.reason_code == "MANDATE_EXPIRED"
+
+    revoked_status = {**base_kwargs, "mandate_status": "REVOKED"}
+    res_revoked = evaluate_transfer_policy(**revoked_status)  # type: ignore[arg-type]
+    assert res_revoked.decision == "BLOCK"
+    assert res_revoked.reason_code == "MANDATE_INVALID"
+
 
 async def test_mock_adapter_and_langgraph_branch_a_flows() -> None:
     llm = MockLLMAdapter()

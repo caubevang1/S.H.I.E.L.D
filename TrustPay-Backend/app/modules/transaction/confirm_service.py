@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core import clock
 from app.core.config import Settings
 from app.core.errors import TrustPayError
 from app.modules.agentshield.mandate import (
@@ -29,7 +30,7 @@ from app.modules.shared.constants import (
     PIN_WINDOW_SECONDS,
     POLICY_VERSION,
 )
-from app.modules.transaction.draft_service import build_transfer_snapshot, db_clock
+from app.modules.transaction.draft_service import build_transfer_snapshot
 from app.modules.transaction.models import (
     ConfirmationRequest,
     DraftVersion,
@@ -40,11 +41,42 @@ from app.modules.transaction.models import (
 )
 from app.modules.wallet.models import Wallet
 
+_REJECTED_REASON_CODES = frozenset({
+    "PAYEE_NOT_ALLOWED",
+    "MERCHANT_UNVERIFIED",
+    "MANDATE_INVALID",
+    "EXECUTION_LIMIT",
+    "POLICY_DENIED",
+    "SNAPSHOT_CHANGED",
+    "BILL_ALREADY_PAID",
+    "CART_ALREADY_CHECKED_OUT",
+    "MANDATE_CONSUMED",
+    "OVER_LIMIT",
+    "INSUFFICIENT_FUNDS",
+    "SECURITY_CHECK_UNAVAILABLE",
+})
+
 
 class _PolicyRejected(Exception):
     def __init__(self, reason_code: str) -> None:
         super().__init__(reason_code)
         self.reason_code = reason_code
+
+
+class _SessionAuthLost(Exception):
+    pass
+
+
+def _normalize_terminal_outcome(reason_code: str) -> tuple[str, str]:
+    if reason_code == "TRANSACTION_ROLLED_BACK":
+        return "FAILED", "TRANSACTION_ROLLED_BACK"
+    if reason_code == "MANDATE_EXPIRED":
+        return "EXPIRED", "MANDATE_EXPIRED"
+    if reason_code in {"DRAFT_CANCELLED", "CONFIRMATION_CANCELLED"}:
+        return "CANCELLED", "CONFIRMATION_CANCELLED"
+    if reason_code in _REJECTED_REASON_CODES:
+        return "REJECTED", reason_code
+    return "REJECTED", "POLICY_DENIED"
 
 
 def _confirmation_result_dict(
@@ -70,7 +102,7 @@ def _confirmation_result_dict(
 
 def _raise_for_terminal_confirmation(confirmation: dict[str, Any]) -> None:
     status = str(confirmation["status"])
-    reason = str(confirmation["reasonCode"] or "POLICY_DENIED")
+    raw_reason = str(confirmation.get("reasonCode") or "POLICY_DENIED")
 
     status_map: dict[str, tuple[int, str]] = {
         "PAYEE_NOT_ALLOWED": (403, "Người nhận không còn hợp lệ trong phiên."),
@@ -83,7 +115,6 @@ def _raise_for_terminal_confirmation(confirmation: dict[str, Any]) -> None:
         "CART_ALREADY_CHECKED_OUT": (409, "Giỏ hàng đã được thanh toán trước đó."),
         "MANDATE_CONSUMED": (409, "Ủy quyền giao dịch đã được sử dụng."),
         "MANDATE_EXPIRED": (409, "Ủy quyền xác nhận đã hết hạn 120 giây."),
-        "DRAFT_CANCELLED": (409, "Bản nháp đã bị hủy trước khi ghi sổ."),
         "CONFIRMATION_CANCELLED": (409, "Yêu cầu xác nhận đã bị hủy."),
         "OVER_LIMIT": (422, "Số tiền vượt quá hạn mức 5.000.000 đ mỗi lệnh."),
         "INSUFFICIENT_FUNDS": (422, "Ví mô phỏng không đủ số dư. Không ghi nợ."),
@@ -91,23 +122,24 @@ def _raise_for_terminal_confirmation(confirmation: dict[str, Any]) -> None:
         "SECURITY_CHECK_UNAVAILABLE": (503, "Kiểm soát an toàn chưa khả dụng, từ chối ghi sổ."),
     }
     if status == "EXPIRED":
-        http_status, msg = 409, "Ủy quyền xác nhận đã hết hạn."
         code = "MANDATE_EXPIRED"
+        http_status, msg = status_map[code]
     elif status == "CANCELLED":
-        http_status, msg = 409, "Yêu cầu xác nhận đã bị hủy."
         code = "CONFIRMATION_CANCELLED"
+        http_status, msg = status_map[code]
     elif status == "FAILED":
-        http_status, msg = 500, "Giao dịch đã rollback an toàn và không ghi nợ."
         code = "TRANSACTION_ROLLED_BACK"
+        http_status, msg = status_map[code]
     else:
-        http_status, msg = status_map.get(reason, (403, "Giao dịch bị AgentShield từ chối."))
-        code = reason if reason in status_map else "POLICY_DENIED"
+        code = raw_reason if raw_reason in status_map else "POLICY_DENIED"
+        http_status, msg = status_map[code]
 
+    normalized_confirmation = {**confirmation, "reasonCode": code}
     raise TrustPayError(
         status_code=http_status,
         code=code,
         message=msg,
-        confirmation=confirmation,
+        confirmation=normalized_confirmation,
     )
 
 
@@ -165,7 +197,7 @@ async def _verify_pin_with_quota(
                     select(DemoSession).where(DemoSession.id == session_id).with_for_update()
                 )
             ).scalar_one_or_none()
-            now = await db_clock(db)
+            now = await clock.db_clock(db)
             if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
                 raise TrustPayError(
                     status_code=401,
@@ -230,7 +262,7 @@ async def _verify_pin_with_quota(
     if not pin_ok:
         async with session_factory() as db:
             async with db.begin():
-                now_log = await db_clock(db)
+                now_log = await clock.db_clock(db)
                 db.add(
                     SecurityEvent(
                         id=uuid4(),
@@ -273,7 +305,7 @@ async def _register_t1(
                     select(DemoSession).where(DemoSession.id == session_id).with_for_update()
                 )
             ).scalar_one_or_none()
-            now = await db_clock(db)
+            now = await clock.db_clock(db)
             if (
                 sess is None
                 or sess.status != "ACTIVE"
@@ -451,6 +483,8 @@ async def _execute_t2_transfer(
     *,
     settings: Settings,
     session_id: UUID,
+    expected_subject_id: UUID,
+    expected_pin_hash: str,
     draft_id: UUID,
     request_id: UUID,
 ) -> dict[str, Any]:
@@ -500,6 +534,15 @@ async def _execute_t2_transfer(
                     message="Không thể tải trạng thái xác nhận từ cơ sở dữ liệu.",
                 )
 
+            now = await clock.db_clock(db)
+            if (
+                sess.status != "ACTIVE"
+                or sess.expires_at <= now
+                or sess.subject_id != expected_subject_id
+                or sess.demo_pin_hash != expected_pin_hash
+            ):
+                raise _SessionAuthLost()
+
             if req.status != "PENDING":
                 return await _load_confirmation_result(db, req)
 
@@ -542,7 +585,8 @@ async def _execute_t2_transfer(
             if src_wallet is None or dst_wallet is None:
                 raise _PolicyRejected("PAYEE_NOT_ALLOWED")
 
-            now = await db_clock(db)
+            # Re-read server clock AFTER acquiring all row locks (Doc 04 §4.1).
+            now = await clock.db_clock(db)
             rebuilt = (
                 build_transfer_snapshot(
                     session_id=session_id,
@@ -561,48 +605,57 @@ async def _execute_t2_transfer(
                 else {}
             )
 
-            decision = evaluate_transfer_policy(
-                now=now,
-                session_status=sess.status,
-                session_expires_at=sess.expires_at,
-                session_subject_id=sess.subject_id,
-                draft_status=draft.status,
-                draft_current_version=draft.current_version,
-                version_number=ver_row.version,
-                version_operation=ver_row.operation,
-                version_amount_vnd=ver_row.amount_vnd,
-                version_fee_vnd=ver_row.fee_vnd,
-                version_total_vnd=ver_row.total_vnd,
-                version_currency=ver_row.currency,
-                version_snapshot_data=ver_row.snapshot_data,
-                version_snapshot_hash=ver_row.snapshot_hash,
-                rebuilt_snapshot=rebuilt,
-                mandate_id=mandate.id,
-                request_id=req.id,
-                mandate_status=mandate.status,
-                mandate_key_id=mandate.key_id,
-                expected_key_id=settings.mandate_key_id,
-                mandate_subject_id=mandate.subject_id,
-                mandate_nonce=mandate.nonce,
-                mandate_issued_at=mandate.issued_at,
-                mandate_expires_at=mandate.expires_at,
-                mandate_mac=mandate.mac,
-                signing_key=settings.mandate_hmac_key,
-                contact_exists=contact is not None,
-                contact_status=contact.status if contact is not None else None,
-                contact_version=contact.version if contact is not None else None,
-                version_contact_version=ver_row.contact_version,
-                contact_target_wallet_id=contact.target_wallet_id if contact is not None else None,
-                source_wallet_id=src_wallet.id,
-                source_wallet_kind=src_wallet.kind,
-                source_wallet_status=src_wallet.status,
-                source_wallet_balance_vnd=src_wallet.balance_vnd,
-                dest_wallet_id=dst_wallet.id,
-                dest_wallet_kind=dst_wallet.kind,
-                dest_wallet_status=dst_wallet.status,
-            )
+            try:
+                decision = evaluate_transfer_policy(
+                    now=now,
+                    session_status=sess.status,
+                    session_expires_at=sess.expires_at,
+                    session_subject_id=sess.subject_id,
+                    draft_status=draft.status,
+                    draft_current_version=draft.current_version,
+                    version_number=ver_row.version,
+                    version_operation=ver_row.operation,
+                    version_amount_vnd=ver_row.amount_vnd,
+                    version_fee_vnd=ver_row.fee_vnd,
+                    version_total_vnd=ver_row.total_vnd,
+                    version_currency=ver_row.currency,
+                    version_snapshot_data=ver_row.snapshot_data,
+                    version_snapshot_hash=ver_row.snapshot_hash,
+                    rebuilt_snapshot=rebuilt,
+                    mandate_id=mandate.id,
+                    request_id=req.id,
+                    mandate_status=mandate.status,
+                    mandate_key_id=mandate.key_id,
+                    expected_key_id=settings.mandate_key_id,
+                    mandate_subject_id=mandate.subject_id,
+                    mandate_nonce=mandate.nonce,
+                    mandate_issued_at=mandate.issued_at,
+                    mandate_expires_at=mandate.expires_at,
+                    mandate_mac=mandate.mac,
+                    signing_key=settings.mandate_hmac_key,
+                    contact_exists=contact is not None,
+                    contact_status=contact.status if contact is not None else None,
+                    contact_version=contact.version if contact is not None else None,
+                    version_contact_version=ver_row.contact_version,
+                    contact_target_wallet_id=(
+                        contact.target_wallet_id if contact is not None else None
+                    ),
+                    source_wallet_id=src_wallet.id,
+                    source_wallet_kind=src_wallet.kind,
+                    source_wallet_status=src_wallet.status,
+                    source_wallet_balance_vnd=src_wallet.balance_vnd,
+                    dest_wallet_id=dst_wallet.id,
+                    dest_wallet_kind=dst_wallet.kind,
+                    dest_wallet_status=dst_wallet.status,
+                )
+            except Exception:
+                raise _PolicyRejected("SECURITY_CHECK_UNAVAILABLE") from None
 
-            if decision.decision != "ALLOW":
+            if decision.decision == "REVIEW" or decision.decision not in ("ALLOW", "BLOCK"):
+                raise _PolicyRejected("SECURITY_CHECK_UNAVAILABLE")
+            if decision.decision == "BLOCK":
+                if decision.reason_code == "AUTH_REQUIRED":
+                    raise _SessionAuthLost()
                 raise _PolicyRejected(decision.reason_code)
 
             total = ver_row.total_vnd
@@ -740,6 +793,7 @@ async def _finalize_t3_failure(
 ) -> dict[str, Any]:
     async with session_factory() as db:
         async with db.begin():
+            # §4.1 lock order: session -> draft -> confirmation -> mandate
             await db.execute(
                 select(DemoSession.id)
                 .where(DemoSession.id == session_id)
@@ -783,19 +837,24 @@ async def _finalize_t3_failure(
                     message="Không thể chốt kết quả xác nhận.",
                 )
 
-            if req.status != "PENDING":
+            existing_tx_id = (
+                await db.execute(
+                    select(Transaction.id).where(
+                        Transaction.session_id == session_id,
+                        Transaction.request_id == request_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_tx_id is not None or req.status != "PENDING":
                 return await _load_confirmation_result(db, req)
 
-            now = await db_clock(db)
-            terminal_status = {
-                "TRANSACTION_ROLLED_BACK": "FAILED",
-                "MANDATE_EXPIRED": "EXPIRED",
-                "DRAFT_CANCELLED": "CANCELLED",
-            }.get(reason_code, "REJECTED")
+            now = await clock.db_clock(db)
+            terminal_status, normalized_reason = _normalize_terminal_outcome(reason_code)
 
-            mandate.status = "EXPIRED" if terminal_status == "EXPIRED" else "REVOKED"
+            if mandate.status == "ISSUED":
+                mandate.status = "EXPIRED" if terminal_status == "EXPIRED" else "REVOKED"
             req.status = terminal_status
-            req.reason_code = reason_code
+            req.reason_code = normalized_reason
             req.finalized_at = now
 
             db.add(
@@ -806,7 +865,7 @@ async def _finalize_t3_failure(
                     source="AGENT_SHIELD",
                     action="POLICY_EVALUATED",
                     decision="BLOCK",
-                    reason_code=reason_code,
+                    reason_code=normalized_reason,
                     policy_version=POLICY_VERSION,
                     snapshot_hash=None,
                     transaction_id=None,
@@ -822,7 +881,7 @@ async def _finalize_t3_failure(
                     source="API",
                     action="CONFIRMATION_FINALIZED",
                     decision="BLOCK",
-                    reason_code=reason_code,
+                    reason_code=normalized_reason,
                     policy_version=POLICY_VERSION,
                     snapshot_hash=None,
                     transaction_id=None,
@@ -837,7 +896,7 @@ async def _finalize_t3_failure(
                 draft_version=req.draft_version,
                 status=terminal_status,
                 transaction_id=None,
-                reason_code=reason_code,
+                reason_code=normalized_reason,
                 receipt=None,
             )
 
@@ -900,6 +959,8 @@ async def confirm_draft(
             session_factory,
             settings=settings,
             session_id=current_session.session_id,
+            expected_subject_id=subject_id,
+            expected_pin_hash=pin_hash,
             draft_id=draft_id,
             request_id=request_id,
         )
@@ -908,23 +969,57 @@ async def confirm_draft(
         if result["status"] == "PENDING":
             return 202, result
         _raise_for_terminal_confirmation(result)
+    except _SessionAuthLost:
+        try:
+            await _finalize_t3_failure(
+                session_factory,
+                session_id=current_session.session_id,
+                draft_id=draft_id,
+                request_id=request_id,
+                reason_code="POLICY_DENIED",
+            )
+        except SQLAlchemyError:
+            pass
+        raise TrustPayError(
+            status_code=401,
+            code="AUTH_REQUIRED",
+            message="Phiên demo không hợp lệ hoặc đã hết hạn.",
+        ) from None
     except _PolicyRejected as rejected:
-        finalized = await _finalize_t3_failure(
-            session_factory,
-            session_id=current_session.session_id,
-            draft_id=draft_id,
-            request_id=request_id,
-            reason_code=rejected.reason_code,
-        )
+        try:
+            finalized = await _finalize_t3_failure(
+                session_factory,
+                session_id=current_session.session_id,
+                draft_id=draft_id,
+                request_id=request_id,
+                reason_code=rejected.reason_code,
+            )
+        except SQLAlchemyError:
+            raise TrustPayError(
+                status_code=503,
+                code="CONFIRMATION_OUTCOME_UNAVAILABLE",
+                message="Chưa thể xác minh hoặc chốt kết quả xác nhận từ cơ sở dữ liệu.",
+            ) from None
+        if finalized["status"] == "SUCCEEDED":
+            return 200, finalized
         _raise_for_terminal_confirmation(finalized)
     except SQLAlchemyError:
-        finalized = await _finalize_t3_failure(
-            session_factory,
-            session_id=current_session.session_id,
-            draft_id=draft_id,
-            request_id=request_id,
-            reason_code="TRANSACTION_ROLLED_BACK",
-        )
+        try:
+            finalized = await _finalize_t3_failure(
+                session_factory,
+                session_id=current_session.session_id,
+                draft_id=draft_id,
+                request_id=request_id,
+                reason_code="TRANSACTION_ROLLED_BACK",
+            )
+        except SQLAlchemyError:
+            raise TrustPayError(
+                status_code=503,
+                code="CONFIRMATION_OUTCOME_UNAVAILABLE",
+                message="Chưa thể xác minh hoặc chốt kết quả xác nhận từ cơ sở dữ liệu.",
+            ) from None
+        if finalized["status"] == "SUCCEEDED":
+            return 200, finalized
         _raise_for_terminal_confirmation(finalized)
 
     raise AssertionError("Unreachable")

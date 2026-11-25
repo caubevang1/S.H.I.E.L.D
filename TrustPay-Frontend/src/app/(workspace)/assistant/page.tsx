@@ -66,6 +66,7 @@ interface RecoveryTracker {
   idempotencyKey: string;
   transactionId: string | null;
   uiState: UiConfirmationState;
+  reasonCode: string | null;
   detailMessage: string;
 }
 
@@ -75,6 +76,23 @@ const SUGGESTED_PROMPTS = [
   "Thanh toán tiền điện tháng này",
   "Đặt 2 vé xem phim dưới 400 nghìn",
 ];
+
+function sleepWithSignal(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Aborted", "AbortError"));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 function AssistantWorkspaceInner() {
   const searchParams = useSearchParams();
@@ -98,15 +116,23 @@ function AssistantWorkspaceInner() {
   const ttsBlobUrlRef = useRef<string | null>(null);
   const [speakingResponseId, setSpeakingResponseId] = useState<string | null>(null);
 
-  // Draft edit & Demo PIN dialog states (PIN never enters chat/cache/localStorage)
+  // Draft edit, cancel & Demo PIN dialog states (PIN never enters chat/cache/localStorage)
   const [editOpen, setEditOpen] = useState(false);
+  const [editContactId, setEditContactId] = useState("");
   const [editAmount, setEditAmount] = useState("");
   const [editNote, setEditNote] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [draftActionError, setDraftActionError] = useState<string | null>(null);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [demoPin, setDemoPin] = useState("");
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<RecoveryTracker | null>(null);
+  const [isPollingRecovery, setIsPollingRecovery] = useState(false);
   const [confirmedResult, setConfirmedResult] = useState<ConfirmationResult | null>(null);
+
+  const recoveryAbortRef = useRef<AbortController | null>(null);
+  const recoveryInFlightRef = useRef(false);
+  const confirmSubmittingRef = useRef(false);
 
   const draftQuery = useQuery({
     queryKey: ["draft", activeDraftId],
@@ -114,8 +140,21 @@ function AssistantWorkspaceInner() {
     enabled: Boolean(activeDraftId),
   });
 
+  const contactsQuery = useQuery({
+    queryKey: ["contacts"],
+    queryFn: () => trustPayClient.getContacts(),
+  });
+
+  function abortRecoveryPolling() {
+    recoveryAbortRef.current?.abort();
+    recoveryAbortRef.current = null;
+    recoveryInFlightRef.current = false;
+    setIsPollingRecovery(false);
+  }
+
   useEffect(() => {
     return () => {
+      abortRecoveryPolling();
       sttAbortRef.current?.abort();
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
       if (ttsAudioRef.current) {
@@ -173,6 +212,33 @@ function AssistantWorkspaceInner() {
     return created.conversationId;
   }
 
+  async function syncCommittedReceiptFromDraft(draftId: string) {
+    try {
+      const latest = await trustPayClient.getDraft(draftId);
+      queryClient.setQueryData(["draft", draftId], latest);
+      if (latest.status === "SUCCEEDED" && latest.transactionId) {
+        const tx = await trustPayClient.getTransaction(latest.transactionId);
+        setConfirmedResult({
+          operation: latest.operation,
+          draftId: latest.draftId,
+          draftVersion: latest.version,
+          status: "SUCCEEDED",
+          transactionId: tx.transactionId,
+          reasonCode: null,
+          receipt: tx.receipt,
+        });
+        setRecovery(null);
+        setPinDialogOpen(false);
+        setEditOpen(false);
+        void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+        void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+        void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+      }
+    } catch {
+      void queryClient.invalidateQueries({ queryKey: ["draft", draftId] });
+    }
+  }
+
   const sendTurnMutation = useMutation({
     mutationFn: async (params: { text: string; selectedContactId?: string }) => {
       const cid = await ensureConversationId();
@@ -202,9 +268,12 @@ function AssistantWorkspaceInner() {
       setComposerText("");
       setVoiceState("IDLE");
       if (res.outcome === "DRAFT_READY" && res.draftId) {
+        abortRecoveryPolling();
         setActiveDraftId(res.draftId);
         setConfirmedResult(null);
         setRecovery(null);
+        setDraftActionError(null);
+        setEditError(null);
         void queryClient.invalidateQueries({ queryKey: ["draft", res.draftId] });
       }
       void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
@@ -355,15 +424,39 @@ function AssistantWorkspaceInner() {
         throw new Error("Không có bản nháp");
       }
       const parsedAmount = editAmount.trim() ? Number.parseInt(editAmount.trim(), 10) : undefined;
+      const nextContactId =
+        draft.operation === "TRANSFER" && editContactId && editContactId !== draft.recipient.id
+          ? editContactId
+          : undefined;
       return trustPayClient.patchDraft(draft.draftId, {
         expectedVersion: draft.version,
         note: editNote.trim(),
+        contactId: nextContactId,
         amountVnd: draft.operation === "TRANSFER" ? parsedAmount : undefined,
       });
     },
+    onMutate: () => {
+      setEditError(null);
+      setDraftActionError(null);
+    },
     onSuccess: (updated) => {
+      abortRecoveryPolling();
       queryClient.setQueryData(["draft", updated.draftId], updated);
+      setRecovery(null);
+      setEditError(null);
       setEditOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : "Không thể cập nhật bản nháp.";
+      setEditError(msg);
+      if (err instanceof TrustPayApiError && activeDraftId) {
+        if (err.code === "SNAPSHOT_CHANGED") {
+          void queryClient.invalidateQueries({ queryKey: ["draft", activeDraftId] });
+        } else if (err.code === "DRAFT_ALREADY_SUCCEEDED") {
+          void syncCommittedReceiptFromDraft(activeDraftId);
+        }
+      }
     },
   });
 
@@ -375,66 +468,134 @@ function AssistantWorkspaceInner() {
       }
       return trustPayClient.cancelDraft(draft.draftId, draft.version);
     },
+    onMutate: () => {
+      setDraftActionError(null);
+    },
     onSuccess: () => {
+      abortRecoveryPolling();
+      setRecovery(null);
       void queryClient.invalidateQueries({ queryKey: ["draft", activeDraftId] });
+      void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : "Không thể hủy bản nháp.";
+      setDraftActionError(msg);
+      if (err instanceof TrustPayApiError && activeDraftId) {
+        if (err.code === "SNAPSHOT_CHANGED") {
+          void queryClient.invalidateQueries({ queryKey: ["draft", activeDraftId] });
+        } else if (err.code === "DRAFT_ALREADY_SUCCEEDED") {
+          void syncCommittedReceiptFromDraft(activeDraftId);
+        }
+      }
       void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
     },
   });
 
   async function runBoundedRecoveryLookup(tracker: RecoveryTracker) {
-    const backoffMs = [0, 1000, 2000, 4000];
-    for (const delay of backoffMs) {
-      if (delay > 0) {
-        await new Promise((r) => setTimeout(r, delay));
-      }
-      try {
-        if (tracker.transactionId) {
-          const tx = await trustPayClient.getTransaction(tracker.transactionId);
-          const result: ConfirmationResult = {
-            operation: tracker.operation,
-            draftId: tracker.draftId,
-            draftVersion: tracker.draftVersion,
-            status: "SUCCEEDED",
-            transactionId: tx.transactionId,
-            reasonCode: null,
-            receipt: tx.receipt,
-          };
-          setConfirmedResult(result);
-          setRecovery(null);
-          void queryClient.invalidateQueries({ queryKey: ["wallet"] });
-          void queryClient.invalidateQueries({ queryKey: ["transactions"] });
-          void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
-          return;
-        }
-        const statusRes = await trustPayClient.getConfirmationStatus(
-          tracker.operation,
-          tracker.idempotencyKey
-        );
-        if (statusRes.status === "SUCCEEDED") {
-          setConfirmedResult(statusRes);
-          setRecovery(null);
-          void queryClient.invalidateQueries({ queryKey: ["wallet"] });
-          void queryClient.invalidateQueries({ queryKey: ["transactions"] });
-          return;
-        }
-        if (statusRes.status !== "PENDING") {
-          setRecovery({
-            ...tracker,
-            uiState: statusRes.status,
-            detailMessage: mapReasonToVietnamese(statusRes.reasonCode),
-          });
-          return;
-        }
-      } catch {
-        // 404/503/network NEVER concludes FAILED; keep UNKNOWN and offer manual GET check.
-      }
+    if (recoveryInFlightRef.current) {
+      return;
     }
-    setRecovery({
-      ...tracker,
-      uiState: "UNKNOWN",
-      detailMessage:
-        "Chưa xác minh được kết quả giao dịch sau 3 lượt tra cứu. Không tự gửi lại lệnh — hãy bấm Kiểm tra lại.",
-    });
+    recoveryAbortRef.current?.abort();
+    const controller = new AbortController();
+    recoveryAbortRef.current = controller;
+    recoveryInFlightRef.current = true;
+    setIsPollingRecovery(true);
+
+    const backoffMs = [0, 1000, 2000, 4000];
+    try {
+      for (const delay of backoffMs) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (delay > 0) {
+          await sleepWithSignal(delay, controller.signal);
+        }
+        if (controller.signal.aborted) {
+          return;
+        }
+        try {
+          if (tracker.transactionId) {
+            const tx = await trustPayClient.getTransaction(
+              tracker.transactionId,
+              controller.signal
+            );
+            if (controller.signal.aborted) {
+              return;
+            }
+            const result: ConfirmationResult = {
+              operation: tracker.operation,
+              draftId: tracker.draftId,
+              draftVersion: tracker.draftVersion,
+              status: "SUCCEEDED",
+              transactionId: tx.transactionId,
+              reasonCode: null,
+              receipt: tx.receipt,
+            };
+            setConfirmedResult(result);
+            setRecovery(null);
+            void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+            void queryClient.invalidateQueries({ queryKey: ["draft", tracker.draftId] });
+            void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+            void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+            return;
+          }
+
+          const statusRes = await trustPayClient.getConfirmationStatus(
+            tracker.operation,
+            tracker.idempotencyKey,
+            controller.signal
+          );
+          if (controller.signal.aborted) {
+            return;
+          }
+          if (statusRes.status === "SUCCEEDED") {
+            setConfirmedResult(statusRes);
+            setRecovery(null);
+            void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+            void queryClient.invalidateQueries({ queryKey: ["draft", tracker.draftId] });
+            void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+            void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+            return;
+          }
+          if (statusRes.status !== "PENDING") {
+            setRecovery({
+              ...tracker,
+              uiState: statusRes.status,
+              reasonCode: statusRes.reasonCode,
+              detailMessage: mapReasonToVietnamese(statusRes.reasonCode),
+            });
+            void queryClient.invalidateQueries({ queryKey: ["draft", tracker.draftId] });
+            void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
+            return;
+          }
+        } catch (err) {
+          if (controller.signal.aborted) {
+            return;
+          }
+          if (err instanceof TrustPayApiError && err.status === 401) {
+            return;
+          }
+          // 404/503/network NEVER concludes FAILED; keep UNKNOWN and offer manual GET check.
+        }
+      }
+      if (!controller.signal.aborted) {
+        setRecovery({
+          ...tracker,
+          uiState: "UNKNOWN",
+          reasonCode: null,
+          detailMessage:
+            "Chưa xác minh được kết quả giao dịch sau 3 lượt tra cứu. Không tự gửi lại lệnh — hãy bấm Kiểm tra lại.",
+        });
+      }
+    } catch {
+      // Aborted via unmount or reset; exit silently.
+    } finally {
+      if (recoveryAbortRef.current === controller) {
+        recoveryAbortRef.current = null;
+      }
+      recoveryInFlightRef.current = false;
+      setIsPollingRecovery(false);
+    }
   }
 
   const confirmDraftMutation = useMutation({
@@ -446,6 +607,7 @@ function AssistantWorkspaceInner() {
     },
     onMutate: () => {
       setConfirmError(null);
+      setDraftActionError(null);
     },
     onSuccess: (res, vars) => {
       setDemoPin("");
@@ -458,6 +620,7 @@ function AssistantWorkspaceInner() {
           idempotencyKey: vars.idempotencyKey,
           transactionId: null,
           uiState: "PENDING",
+          reasonCode: null,
           detailMessage: "Xác nhận đang được xử lý tại máy chủ. Đang tra cứu trạng thái...",
         };
         setRecovery(tracker);
@@ -474,7 +637,12 @@ function AssistantWorkspaceInner() {
     },
     onError: (err, vars) => {
       setDemoPin("");
+      void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
       if (err instanceof TrustPayApiError) {
+        if (err.status === 401) {
+          setPinDialogOpen(false);
+          return;
+        }
         if (err.confirmation) {
           setPinDialogOpen(false);
           setRecovery({
@@ -484,8 +652,10 @@ function AssistantWorkspaceInner() {
             idempotencyKey: vars.idempotencyKey,
             transactionId: err.confirmation.transactionId,
             uiState: err.confirmation.status,
+            reasonCode: err.confirmation.reasonCode,
             detailMessage: mapReasonToVietnamese(err.confirmation.reasonCode, err.message),
           });
+          void queryClient.invalidateQueries({ queryKey: ["draft", vars.draft.draftId] });
           return;
         }
         if (err.isNetworkOrTimeout || err.code === "CONFIRMATION_OUTCOME_UNAVAILABLE") {
@@ -497,36 +667,53 @@ function AssistantWorkspaceInner() {
             idempotencyKey: vars.idempotencyKey,
             transactionId: null,
             uiState: "UNKNOWN",
+            reasonCode: null,
             detailMessage: "Mất phản hồi xác nhận. Đang tra cứu chỉ đọc từ máy chủ...",
           };
           setRecovery(tracker);
           void runBoundedRecoveryLookup(tracker);
           return;
         }
+        if (err.code === "SNAPSHOT_CHANGED") {
+          void queryClient.invalidateQueries({ queryKey: ["draft", vars.draft.draftId] });
+        } else if (err.code === "DRAFT_ALREADY_SUCCEEDED") {
+          void syncCommittedReceiptFromDraft(vars.draft.draftId);
+        }
         setConfirmError(err.message);
         return;
       }
       setConfirmError("Không thể xác nhận giao dịch.");
+    },
+    onSettled: () => {
+      confirmSubmittingRef.current = false;
     },
   });
 
   function handleConfirmSubmit(e: React.FormEvent) {
     e.preventDefault();
     const draft = draftQuery.data;
-    if (!draft || !/^[0-9]{6}$/.test(demoPin) || confirmDraftMutation.isPending) {
+    if (confirmSubmittingRef.current || confirmDraftMutation.isPending) {
+      return;
+    }
+    if (!draft || !/^[0-9]{6}$/.test(demoPin)) {
       setConfirmError("Vui lòng nhập đủ 6 chữ số Demo PIN.");
       return;
     }
+    confirmSubmittingRef.current = true;
     const freshKey = crypto.randomUUID();
     confirmDraftMutation.mutate({ draft, pin: demoPin, idempotencyKey: freshKey });
   }
 
   const activeDraft = draftQuery.data;
+  const isRecoveryPendingOrUnknown = Boolean(
+    recovery && (recovery.uiState === "PENDING" || recovery.uiState === "UNKNOWN")
+  );
+  const isTerminalRecovery = Boolean(recovery && !isRecoveryPendingOrUnknown);
   const confirmDisabled =
     !activeDraft ||
     activeDraft.status !== "AWAITING_CONFIRMATION" ||
     activeDraft.confirmationPending ||
-    Boolean(recovery && (recovery.uiState === "PENDING" || recovery.uiState === "UNKNOWN"));
+    isRecoveryPendingOrUnknown;
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
@@ -712,8 +899,8 @@ function AssistantWorkspaceInner() {
 
       {/* Right Column: Trusted Draft Card + Recovery + Receipt */}
       <div className="lg:col-span-5 space-y-4">
-        {recovery && (
-          <Card className="border-amber-500/60">
+        {recovery && isRecoveryPendingOrUnknown && (
+          <Card data-testid="recovery-status-card" className="border-amber-500/60">
             <CardHeader className="pb-2">
               <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
                 <AlertTriangle className="size-4" />
@@ -725,12 +912,52 @@ function AssistantWorkspaceInner() {
               <Button
                 type="button"
                 variant="outline"
+                data-testid="recovery-recheck-btn"
+                disabled={isPollingRecovery}
                 className="min-h-10 gap-1.5"
                 onClick={() => void runBoundedRecoveryLookup(recovery)}
               >
-                <RefreshCw className="size-4" />
-                <span>Kiểm tra lại (GET chỉ đọc)</span>
+                <RefreshCw className={`size-4 ${isPollingRecovery ? "animate-spin" : ""}`} />
+                <span>
+                  {isPollingRecovery
+                    ? "Đang tra cứu (1s → 2s → 4s)..."
+                    : "Kiểm tra lại (GET chỉ đọc)"}
+                </span>
               </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {recovery && isTerminalRecovery && (
+          <Card data-testid="terminal-confirmation-card" className="border-destructive/60">
+            <CardHeader className="pb-2">
+              <div className="flex items-center gap-2 text-destructive">
+                <AlertTriangle className="size-4" />
+                <CardTitle className="text-base">Xác nhận không thực thi: {recovery.uiState}</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {recovery.reasonCode && (
+                <p className="font-mono text-xs text-muted-foreground">
+                  Mã lý do: {recovery.reasonCode}
+                </p>
+              )}
+              <p>{recovery.detailMessage}</p>
+              {recovery.reasonCode === "SNAPSHOT_CHANGED" && activeDraftId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="reload-draft-btn"
+                  className="min-h-10 gap-1.5"
+                  onClick={() => {
+                    setRecovery(null);
+                    void queryClient.invalidateQueries({ queryKey: ["draft", activeDraftId] });
+                  }}
+                >
+                  <RefreshCw className="size-4" />
+                  <span>Tải lại bản nháp mới</span>
+                </Button>
+              )}
             </CardContent>
           </Card>
         )}
@@ -799,15 +1026,24 @@ function AssistantWorkspaceInner() {
                   </div>
                 </div>
 
+                {draftActionError && (
+                  <p role="alert" data-testid="draft-action-error" className="text-xs text-destructive">
+                    {draftActionError}
+                  </p>
+                )}
+
                 {activeDraft.status === "AWAITING_CONFIRMATION" && (
                   <div className="flex flex-wrap gap-2">
                     <Button
                       type="button"
                       variant="outline"
+                      data-testid="edit-draft-btn"
                       className="min-h-11 gap-1.5"
                       onClick={() => {
+                        setEditContactId(activeDraft.recipient.id);
                         setEditAmount(String(activeDraft.amountVnd));
                         setEditNote(activeDraft.note);
+                        setEditError(null);
                         setEditOpen(true);
                       }}
                     >
@@ -816,6 +1052,7 @@ function AssistantWorkspaceInner() {
                     <Button
                       type="button"
                       variant="outline"
+                      data-testid="cancel-draft-btn"
                       className="min-h-11 text-destructive"
                       disabled={cancelDraftMutation.isPending}
                       onClick={() => cancelDraftMutation.mutate()}
@@ -855,21 +1092,57 @@ function AssistantWorkspaceInner() {
           </DialogHeader>
           <div className="space-y-3">
             {activeDraft?.operation === "TRANSFER" && (
-              <div>
-                <label className="text-xs font-medium">Số tiền (VND, ≤ 5.000.000)</label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={5000000}
-                  value={editAmount}
-                  onChange={(e) => setEditAmount(e.target.value)}
-                />
-              </div>
+              <>
+                <div>
+                  <label htmlFor="edit-contact-select" className="text-xs font-medium">
+                    Người nhận
+                  </label>
+                  <select
+                    id="edit-contact-select"
+                    data-testid="edit-contact-select"
+                    value={editContactId}
+                    onChange={(e) => setEditContactId(e.target.value)}
+                    className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  >
+                    {(contactsQuery.data?.items ?? []).map((c) => (
+                      <option key={c.contactId} value={c.contactId}>
+                        {c.displayName} ({c.maskedAccount})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="edit-amount-input" className="text-xs font-medium">
+                    Số tiền (VND, ≤ 5.000.000)
+                  </label>
+                  <Input
+                    id="edit-amount-input"
+                    data-testid="edit-amount-input"
+                    type="number"
+                    min={1}
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                  />
+                </div>
+              </>
             )}
             <div>
-              <label className="text-xs font-medium">Ghi chú (≤ 140 ký tự)</label>
-              <Input value={editNote} maxLength={140} onChange={(e) => setEditNote(e.target.value)} />
+              <label htmlFor="edit-note-input" className="text-xs font-medium">
+                Ghi chú (≤ 140 ký tự)
+              </label>
+              <Input
+                id="edit-note-input"
+                data-testid="edit-note-input"
+                value={editNote}
+                maxLength={140}
+                onChange={(e) => setEditNote(e.target.value)}
+              />
             </div>
+            {editError && (
+              <p role="alert" data-testid="edit-error" className="text-xs text-destructive">
+                {editError}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
@@ -877,6 +1150,7 @@ function AssistantWorkspaceInner() {
             </Button>
             <Button
               type="button"
+              data-testid="edit-save-btn"
               disabled={patchDraftMutation.isPending}
               onClick={() => patchDraftMutation.mutate()}
             >
@@ -931,7 +1205,7 @@ function AssistantWorkspaceInner() {
               />
             </div>
             {confirmError && (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" data-testid="confirm-error" className="text-xs text-destructive">
                 {confirmError}
               </p>
             )}
