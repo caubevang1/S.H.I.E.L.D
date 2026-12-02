@@ -12,7 +12,10 @@ permissions:
 jobs:
   backend:
     name: Backend Checks & PostgreSQL 16 Tests
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest (26.04) ships FFmpeg 8.0.x, whose ffprobe prints a spurious
+    # "Error parsing Opus packet header." on valid WebM/Opus and trips the fail-closed
+    # stderr check in app/modules/speech/media.py. 24.04 ships FFmpeg 6.1 (image: 5.1).
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -103,7 +106,8 @@ jobs:
 
   e2e-protected:
     name: Playwright Protected Flow E2E (PG16 + Mock Provider)
-    runs-on: ubuntu-latest
+    # Pinned for the same FFmpeg reason as the backend job (voice STT upload goes through ffprobe).
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
