@@ -15,13 +15,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from tests.integration.financial_oracle import SteppableDbClock
-from tests.integration.pg_harness import disposable_pg16_database
+from tests.integration.pg_harness import disposable_pg16_database, session_row_for_client
 
 ORIGIN = "https://localhost"
 
 
 def _csrf() -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-TrustPay-Request": "web"}
+    return {"Origin": ORIGIN, "X-Shield-Request": "web"}
 
 
 def _settings(db_url: str) -> Settings:
@@ -32,7 +32,7 @@ def _settings(db_url: str) -> Settings:
         cookie_secure=True,
         expose_openapi=False,
         enable_internal_readyz=True,
-        expected_alembic_revision="0005_daily_assistant_usage",
+        expected_alembic_revision="0006_standing_mandates",
         public_confirm_enabled=True,
         seed_profile="STANDARD_10M",
         mandate_hmac_key="m4-vt04-voice-hmac-key-at-least-32-bytes!",
@@ -195,10 +195,15 @@ async def test_vt04_stt_media_validation_zero_temp_files_and_atomic_quota(
                     assert r_long.json()["error"]["code"] == "AUDIO_TOO_LONG"
 
                     assert list(isolated_tmp.iterdir()) == []
+                    own_sid = session_row_for_client(migrator_engine, client)[0]
                     with migrator_engine.connect() as mconn:
                         used_after_bad: int = int(
                             mconn.execute(
-                                text("SELECT stt_requests FROM session_usage")
+                                text(
+                                    "SELECT stt_requests FROM session_usage "
+                                    "WHERE session_id = :sid"
+                                ),
+                                {"sid": own_sid},
                             ).scalar_one()
                         )
                         assert used_after_bad == 0

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.agentshield.guardian import sanitize_user_text
 from app.modules.agentshield.mandate import format_utc_datetime, sha256_canonical
 from app.modules.agentshield.risk import detect_draft_risk_signals
@@ -365,7 +365,7 @@ async def _require_active_session_for_update(db: AsyncSession, session_id: UUID)
     ).scalar_one_or_none()
     now = await clock.db_clock(db)
     if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=401,
             code="AUTH_REQUIRED",
             message="Phiên demo không hợp lệ hoặc đã hết hạn.",
@@ -395,13 +395,13 @@ async def create_transfer_draft(
     note: str = "",
 ) -> dict[str, Any]:
     if type(amount_vnd) is not int or amount_vnd < 1:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Số tiền giao dịch phải là số nguyên dương VND.",
         )
     if amount_vnd > MAX_TRANSFER_VND:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="OVER_LIMIT",
             message="Số tiền vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
@@ -423,13 +423,13 @@ async def create_transfer_draft(
         )
     ).scalar_one_or_none()
     if contact is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy người nhận hợp lệ trong phiên.",
         )
     if contact.status != "ACTIVE":
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="PAYEE_NOT_ALLOWED",
             message="Người nhận không còn hoạt động trong phiên hiện tại.",
@@ -447,7 +447,7 @@ async def create_transfer_draft(
         )
     ).scalar_one_or_none()
     if source_wallet is None or dest_wallet is None or source_wallet.id == dest_wallet.id:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="PAYEE_NOT_ALLOWED",
             message="Ví người nhận không hợp lệ trong phiên hiện tại.",
@@ -555,7 +555,7 @@ async def create_bill_draft(
         )
     ).scalar_one_or_none()
     if bill is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy hóa đơn trong phiên hiện tại.",
@@ -572,13 +572,13 @@ async def create_bill_draft(
         )
     ).scalar_one_or_none()
     if merchant is None or merchant.status != "ACTIVE" or not merchant.verified:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="MERCHANT_UNVERIFIED",
             message="Đơn vị cung cấp hóa đơn chưa được xác minh.",
         )
     if bill.status != "UNPAID":
-        raise TrustPayError(
+        raise ShieldError(
             status_code=409,
             code="BILL_ALREADY_PAID",
             message="Hóa đơn kỳ này đã được thanh toán trước đó.",
@@ -586,7 +586,7 @@ async def create_bill_draft(
 
     amount_vnd = int(bill.amount_vnd)
     if amount_vnd < 1 or amount_vnd > MAX_TRANSFER_VND:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="OVER_LIMIT",
             message="Số tiền hóa đơn vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
@@ -604,7 +604,7 @@ async def create_bill_draft(
         )
     ).scalar_one_or_none()
     if source_wallet is None or dest_wallet is None or source_wallet.id == dest_wallet.id:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="PAYEE_NOT_ALLOWED",
             message="Ví thụ hưởng hóa đơn không hợp lệ trong phiên.",
@@ -712,7 +712,7 @@ async def create_cinema_draft(
         )
     ).scalar_one_or_none()
     if cart_merchant_id is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy giỏ vé trong phiên hiện tại.",
@@ -731,7 +731,7 @@ async def create_cinema_draft(
         )
     ).scalar_one_or_none()
     if merchant is None or merchant.status != "ACTIVE" or not merchant.verified:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="MERCHANT_UNVERIFIED",
             message="Rạp chiếu phim chưa được xác minh nên không thể tạo bản nháp.",
@@ -748,19 +748,19 @@ async def create_cinema_draft(
         )
     ).scalar_one_or_none()
     if cart is None or cart.merchant_id != merchant.id:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy giỏ vé trong phiên hiện tại.",
         )
     if cart.status != "OPEN":
-        raise TrustPayError(
+        raise ShieldError(
             status_code=409,
             code="CART_ALREADY_CHECKED_OUT",
             message="Giỏ vé này đã được thanh toán hoặc đóng trước đó.",
         )
     if int(cart.version) != cart_version:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=409,
             code="SNAPSHOT_CHANGED",
             message="Phiên bản giỏ vé đã thay đổi, vui lòng báo giá lại.",
@@ -777,7 +777,7 @@ async def create_cinema_draft(
         )
     ).scalars().all()
     if not cart_items:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Giỏ vé chưa có mục nào hợp lệ.",
@@ -809,13 +809,13 @@ async def create_cinema_draft(
             or int(cat.unit_price_vnd) != int(ci.quoted_unit_price_vnd)
             or int(cat.version) != int(ci.catalog_version)
         ):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="SNAPSHOT_CHANGED",
                 message="Giá hoặc trạng thái danh mục rạp đã thay đổi, vui lòng báo giá lại.",
             )
         if ci.quantity < 1 or ci.quantity > 10:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="BUSINESS_VALIDATION_FAILED",
                 message="Số lượng mỗi mục vé phải từ 1 đến 10.",
@@ -833,13 +833,13 @@ async def create_cinema_draft(
         catalog_versions[str(cat.id)] = int(cat.version)
 
     if computed_total != int(cart.total_vnd):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=409,
             code="SNAPSHOT_CHANGED",
             message="Tổng tiền giỏ vé không còn khớp với giá niêm yết hiện tại.",
         )
     if computed_total < 1 or computed_total > MAX_TRANSFER_VND:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="OVER_LIMIT",
             message="Tổng giỏ vé vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
@@ -857,7 +857,7 @@ async def create_cinema_draft(
         )
     ).scalar_one_or_none()
     if source_wallet is None or dest_wallet is None or source_wallet.id == dest_wallet.id:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="PAYEE_NOT_ALLOWED",
             message="Ví thụ hưởng rạp phim không hợp lệ trong phiên.",
@@ -959,7 +959,7 @@ async def get_draft_view(
         )
     ).scalar_one_or_none()
     if draft is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy bản nháp giao dịch trong phiên hiện tại.",
@@ -1038,20 +1038,20 @@ async def patch_draft(
     cart_items: Sequence[tuple[UUID, int]] | None = None,
 ) -> dict[str, Any]:
     if amount_vnd is None and contact_id is None and note is None and cart_items is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Cần cung cấp ít nhất một trường để cập nhật bản nháp.",
         )
     if amount_vnd is not None:
         if type(amount_vnd) is not int or amount_vnd < 1:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="BUSINESS_VALIDATION_FAILED",
                 message="Số tiền phải là số nguyên dương.",
             )
         if amount_vnd > MAX_TRANSFER_VND:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="OVER_LIMIT",
                 message="Số tiền vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
@@ -1072,7 +1072,7 @@ async def patch_draft(
             )
         ).scalar_one_or_none()
         if draft is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=404,
                 code="RESOURCE_NOT_FOUND",
                 message="Không tìm thấy bản nháp giao dịch.",
@@ -1080,27 +1080,27 @@ async def patch_draft(
 
         if draft.operation == "TRANSFER":
             if cart_items is not None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="BUSINESS_VALIDATION_FAILED",
                     message="Trường cartItems không áp dụng cho bản nháp chuyển tiền.",
                 )
         elif draft.operation == "PAY_BILL":
             if amount_vnd is not None or contact_id is not None or cart_items is not None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="BUSINESS_VALIDATION_FAILED",
                     message="Bản nháp hóa đơn chỉ cho phép chỉnh sửa ghi chú.",
                 )
             if note is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="BUSINESS_VALIDATION_FAILED",
                     message="Cần cung cấp ghi chú để cập nhật bản nháp hóa đơn.",
                 )
         elif draft.operation == "CINEMA_CHECKOUT":
             if amount_vnd is not None or contact_id is not None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="BUSINESS_VALIDATION_FAILED",
                     message=(
@@ -1108,26 +1108,26 @@ async def patch_draft(
                     ),
                 )
         else:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="BUSINESS_VALIDATION_FAILED",
                 message="Loại giao dịch không hỗ trợ chỉnh sửa.",
             )
 
         if draft.status == "SUCCEEDED":
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="DRAFT_ALREADY_SUCCEEDED",
                 message="Giao dịch đã hoàn tất, không thể chỉnh sửa.",
             )
         if draft.status == "CANCELLED":
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="DRAFT_CANCELLED",
                 message="Bản nháp đã bị hủy, không thể chỉnh sửa.",
             )
         if expected_version != draft.current_version:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="SNAPSHOT_CHANGED",
                 message="Phiên bản bản nháp đã thay đổi, vui lòng tải lại thẻ.",
@@ -1172,7 +1172,7 @@ async def patch_draft(
                 or pending_mandate.status != "ISSUED"
                 or pending_req.draft_version != draft.current_version
             ):
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=503,
                     code="API_UNAVAILABLE",
                     message="Không thể xác minh trạng thái ủy quyền hiện tại.",
@@ -1198,13 +1198,13 @@ async def patch_draft(
                 )
             ).scalar_one_or_none()
             if contact is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=404,
                     code="RESOURCE_NOT_FOUND",
                     message="Không tìm thấy người nhận trong phiên hiện tại.",
                 )
             if contact.status != "ACTIVE":
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=403,
                     code="PAYEE_NOT_ALLOWED",
                     message="Người nhận không còn hoạt động trong phiên hiện tại.",
@@ -1221,7 +1221,7 @@ async def patch_draft(
                 )
             ).scalar_one_or_none()
             if dest_wallet is None or dest_wallet.id == current_ver_row.source_wallet_id:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=403,
                     code="PAYEE_NOT_ALLOWED",
                     message="Ví người nhận không hợp lệ trong phiên hiện tại.",
@@ -1229,7 +1229,7 @@ async def patch_draft(
 
             now = await clock.db_clock(db)
             if draft.status == "EXPIRED" or draft.expires_at <= now:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="DRAFT_EXPIRED",
                     message="Bản nháp đã hết hạn.",
@@ -1258,7 +1258,7 @@ async def patch_draft(
                     transaction_id=None,
                 )
             if draft.current_version >= MAX_VERSION:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="BUSINESS_VALIDATION_FAILED",
                     message="Bản nháp đã đạt số phiên bản tối đa.",
@@ -1306,19 +1306,19 @@ async def patch_draft(
                 )
             ).scalar_one_or_none()
             if merchant is None or merchant.status != "ACTIVE" or not merchant.verified:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=403,
                     code="MERCHANT_UNVERIFIED",
                     message="Đơn vị cung cấp hóa đơn chưa được xác minh.",
                 )
             if bill is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=404,
                     code="RESOURCE_NOT_FOUND",
                     message="Không tìm thấy hóa đơn.",
                 )
             if bill.status != "UNPAID":
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="BILL_ALREADY_PAID",
                     message="Hóa đơn kỳ này đã được thanh toán trước đó.",
@@ -1328,7 +1328,7 @@ async def patch_draft(
                 or int(bill.amount_vnd) != current_ver_row.amount_vnd
                 or int(merchant.version) != current_ver_row.snapshot_data.get("merchantVersion")
             ):
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="SNAPSHOT_CHANGED",
                     message="Thông tin hóa đơn đã thay đổi, vui lòng tạo bản nháp mới.",
@@ -1345,7 +1345,7 @@ async def patch_draft(
                 )
             ).scalar_one_or_none()
             if dest_wallet is None or dest_wallet.id == current_ver_row.source_wallet_id:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=403,
                     code="PAYEE_NOT_ALLOWED",
                     message="Ví thụ hưởng hóa đơn không hợp lệ trong phiên.",
@@ -1353,7 +1353,7 @@ async def patch_draft(
 
             now = await clock.db_clock(db)
             if draft.status == "EXPIRED" or draft.expires_at <= now:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="DRAFT_EXPIRED",
                     message="Bản nháp đã hết hạn.",
@@ -1384,7 +1384,7 @@ async def patch_draft(
                     transaction_id=None,
                 )
             if draft.current_version >= MAX_VERSION:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="BUSINESS_VALIDATION_FAILED",
                     message="Bản nháp đã đạt số phiên bản tối đa.",
@@ -1424,7 +1424,7 @@ async def patch_draft(
                 )
             ).scalar_one_or_none()
             if merchant is None or merchant.status != "ACTIVE" or not merchant.verified:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=403,
                     code="MERCHANT_UNVERIFIED",
                     message="Rạp chiếu phim chưa được xác minh.",
@@ -1441,13 +1441,13 @@ async def patch_draft(
                 )
             ).scalar_one_or_none()
             if cart is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=404,
                     code="RESOURCE_NOT_FOUND",
                     message="Không tìm thấy giỏ vé.",
                 )
             if cart.status != "OPEN":
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="CART_ALREADY_CHECKED_OUT",
                     message="Giỏ vé này đã được thanh toán trước đó.",
@@ -1456,7 +1456,7 @@ async def patch_draft(
                 int(cart.version) != current_ver_row.snapshot_data.get("cartVersion")
                 or int(merchant.version) != current_ver_row.snapshot_data.get("merchantVersion")
             ):
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="SNAPSHOT_CHANGED",
                     message="Thông tin giỏ vé đã thay đổi, vui lòng báo giá lại.",
@@ -1470,7 +1470,7 @@ async def patch_draft(
             if cart_items is not None:
                 req_ids = [item_id for item_id, _ in cart_items]
                 if len(req_ids) != len(set(req_ids)) or set(req_ids) != set(expected_ids):
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=422,
                         code="BUSINESS_VALIDATION_FAILED",
                         message="Danh sách cartItems phải khớp đúng các mục hiện hành trong giỏ.",
@@ -1478,7 +1478,7 @@ async def patch_draft(
                 qty_by_id: dict[UUID, int] = {}
                 for item_id, qty in cart_items:
                     if type(qty) is not int or qty < 1 or qty > 10:
-                        raise TrustPayError(
+                        raise ShieldError(
                             status_code=422,
                             code="BUSINESS_VALIDATION_FAILED",
                             message="Số lượng mỗi mục phải từ 1 đến 10.",
@@ -1513,7 +1513,7 @@ async def patch_draft(
                     or int(cat.unit_price_vnd) != int(orig_line["unitPriceVnd"])
                     or int(cat.version) != int(snap_cat_versions.get(str(iid), -1))
                 ):
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=409,
                         code="SNAPSHOT_CHANGED",
                         message="Giá hoặc phiên bản danh mục vé đã thay đổi.",
@@ -1532,7 +1532,7 @@ async def patch_draft(
                 catalog_versions[str(iid)] = int(cat.version)
 
             if new_total_vnd < 1 or new_total_vnd > MAX_TRANSFER_VND:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="OVER_LIMIT",
                     message="Tổng tiền giỏ vé vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
@@ -1549,7 +1549,7 @@ async def patch_draft(
                 )
             ).scalar_one_or_none()
             if dest_wallet is None or dest_wallet.id == current_ver_row.source_wallet_id:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=403,
                     code="PAYEE_NOT_ALLOWED",
                     message="Ví thụ hưởng rạp phim không hợp lệ trong phiên.",
@@ -1557,7 +1557,7 @@ async def patch_draft(
 
             now = await clock.db_clock(db)
             if draft.status == "EXPIRED" or draft.expires_at <= now:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="DRAFT_EXPIRED",
                     message="Bản nháp đã hết hạn.",
@@ -1573,7 +1573,7 @@ async def patch_draft(
             ).scalars().all()
             cart_item_by_cat = {ci.catalog_item_id: ci for ci in cart_rows}
             if set(cart_item_by_cat.keys()) != set(expected_ids):
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="SNAPSHOT_CHANGED",
                     message="Thành phần giỏ vé hiện tại đã thay đổi.",
@@ -1617,7 +1617,7 @@ async def patch_draft(
                     transaction_id=None,
                 )
             if draft.current_version >= MAX_VERSION:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="BUSINESS_VALIDATION_FAILED",
                     message="Bản nháp đã đạt số phiên bản tối đa.",
@@ -1772,19 +1772,19 @@ async def cancel_draft(
             )
         ).scalar_one_or_none()
         if draft is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=404,
                 code="RESOURCE_NOT_FOUND",
                 message="Không tìm thấy bản nháp giao dịch.",
             )
         if draft.status == "SUCCEEDED":
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="DRAFT_ALREADY_SUCCEEDED",
                 message="Giao dịch đã hoàn tất, không thể hủy.",
             )
         if expected_version != draft.current_version:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="SNAPSHOT_CHANGED",
                 message="Phiên bản bản nháp đã thay đổi, không thể hủy.",
@@ -1823,7 +1823,7 @@ async def cancel_draft(
             }
 
         if (draft.status == "EXPIRED" or draft.expires_at <= now) and pending_req is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="DRAFT_EXPIRED",
                 message="Bản nháp đã hết hạn.",

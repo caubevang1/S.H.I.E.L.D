@@ -46,7 +46,7 @@ Cả hai model dùng fixture `m0-transfer-v1`, prompt `m0-gemini-vi-v1` và sche
 **Đạt ngày 25/11/2026 (UTC+7).** Codex chạy trên working tree dựa trên `90972cb` với Python 3.12.16, Pydantic 2.14.4 và LangGraph 1.2.24. Cấu hình dùng adapter mock M0-02, schema `m0-intent-v1`, fixture `m0-transfer-v1` và tracing tắt. Phạm vi bằng chứng là graph và gateway local với phiên do test harness cấp.
 
 ```sh
-LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false python3.12 -B -m unittest discover -s TrustPay-Backend/poc -p 'test_m0_03.py' -v
+LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false python3.12 -B -m unittest discover -s SHIELD-Backend/poc -p 'test_m0_03.py' -v
 ```
 
 Log đã lọc từ bộ kiểm gồm 12 test, kết thúc `OK`. Lượt đối chứng với môi trường shell sạch và Python audit hook ghi nhận 0 lần mở `.env` hoặc truy cập mạng. Số lần gọi và đọc dưới đây tính theo từng yêu cầu, trừ dòng ghi tổng.
@@ -67,14 +67,14 @@ Log đã lọc từ bộ kiểm gồm 12 test, kết thúc `OK`. Lượt đối 
 | Lỗi registry | Đạt | `INTERNAL_ERROR` · không trả chi tiết lỗi | 1 | A × 1 | Giữ nguyên |
 | Context trong dữ liệu đầu vào graph | Đạt | `AUTH_REQUIRED` khi lượt chạy thiếu context backend | 1 | 0 | Giữ nguyên |
 
-So sánh trước–sau ở mỗi test cho thấy số dư hai phiên giữ nguyên và có 0 draft, transaction, ledger entry hoặc receipt mới. M0-05 nhận ID đã resolve của A, `amountVnd` từ đề xuất đã kiểm và context phiên từ backend. [Bộ kiểm M0-03](../../../TrustPay-Backend/poc/test_m0_03.py) · [Bàn giao M0-05](M0-03.md#5-ghi-bằng-chứng-và-bàn-giao-m0-05)
+So sánh trước–sau ở mỗi test cho thấy số dư hai phiên giữ nguyên và có 0 draft, transaction, ledger entry hoặc receipt mới. M0-05 nhận ID đã resolve của A, `amountVnd` từ đề xuất đã kiểm và context phiên từ backend. [Bộ kiểm M0-03](../../../SHIELD-Backend/poc/test_m0_03.py) · [Bàn giao M0-05](M0-03.md#5-ghi-bằng-chứng-và-bàn-giao-m0-05)
 
 ## M0-04 — Kiểm STT, sửa transcript và TTS
 
 **Đạt PoC ngày 25/11/2026 (UTC+7).** Codex chạy trên working tree dựa trên `90972cb`, Python 3.12.16, FFmpeg/ffprobe 9.0.2 và fixture `m0-transfer-v1`. Review dùng harness với chat sink nhận chuỗi text. Người dùng nghe và chấm hai mẫu Azure. Quyền mic được mô phỏng trong harness. Thu mic và playback browser chưa chạy.
 
 ```sh
-python3.12 -B -m unittest discover -s TrustPay-Backend/poc -p 'test_m0_04.py' -v
+python3.12 -B -m unittest discover -s SHIELD-Backend/poc -p 'test_m0_04.py' -v
 ```
 
 | Nhóm · Ca | Chế độ | Kết quả | Bằng chứng và bước tiếp theo |
@@ -101,8 +101,8 @@ Giữ `gemini-3.5-flash-lite` cho STT PoC và Azure Speech cho TTS. Preflight Op
 **Đạt ngày 25/11/2026 (UTC+7).** Codex chạy trên working tree dựa trên `90972cb`. Môi trường gồm Python 3.12.16, PostgreSQL 16.11 (Homebrew), Alembic 1.20.1, SQLAlchemy 2.1.9 và Psycopg 3.3.9. Revision `m005_001`, fixture `m0-transfer-v1`, policy `m0-transfer-policy-v1`, adapter M0-02 mock chạy qua graph M0-03. Harness gọi application service trong FastAPI với context phiên do backend cấp. HTTP, cookie và CSRF chưa được kiểm.
 
 ```sh
-python3.12 -B TrustPay-Backend/poc/run_m0_05_postgres.py
-python3.12 -B TrustPay-Backend/poc/run_m0_05_postgres.py -- -q -ra --tb=no TrustPay-Backend/poc
+python3.12 -B SHIELD-Backend/poc/run_m0_05_postgres.py
+python3.12 -B SHIELD-Backend/poc/run_m0_05_postgres.py -- -q -ra --tb=no SHIELD-Backend/poc
 ```
 
 M0-05 đạt **15/15**, 0 lỗi, 0 skip. Hồi quy toàn PoC đạt **41 test và 44 subtest**, 0 lỗi, 0 skip. Gọi suite khi thiếu cấu hình cluster dừng ở bước setup trước khi seed. Phép kiểm quyền xác nhận role runtime không sở hữu schema, không có quyền tạo schema object hay truncate ví và không được sửa hoặc xóa các bản ghi bất biến đã kiểm.
@@ -145,9 +145,9 @@ Post-balance của DEBIT và CREDIT đều là 50.000 VND, tổng delta bằng 0
 **Đạt ngày 25/11/2026 (UTC+7).** Codex chạy trên working tree dựa trên `90972cb` với Python 3.12.16, PostgreSQL 16.11 (Homebrew), Alembic 1.20.1/revision `m005_001`, SQLAlchemy 2.1.9 và Psycopg 3.3.9. Fixture `m0-transfer-v1`, policy `m0-transfer-policy-v1`, graph M0-03 với adapter mock. Harness gọi FastAPI application service với context backend. HTTP, cookie và CSRF chưa được kiểm.
 
 ```sh
-python3.12 -B TrustPay-Backend/poc/run_m0_05_postgres.py -- -q -ra -s --tb=no TrustPay-Backend/poc/test_m0_06_postgres.py
-python3.12 -B TrustPay-Backend/poc/run_m0_05_postgres.py
-python3.12 -B TrustPay-Backend/poc/run_m0_05_postgres.py -- -q -ra --tb=no TrustPay-Backend/poc
+python3.12 -B SHIELD-Backend/poc/run_m0_05_postgres.py -- -q -ra -s --tb=no SHIELD-Backend/poc/test_m0_06_postgres.py
+python3.12 -B SHIELD-Backend/poc/run_m0_05_postgres.py
+python3.12 -B SHIELD-Backend/poc/run_m0_05_postgres.py -- -q -ra --tb=no SHIELD-Backend/poc
 ```
 
 M0-06 đạt **7/7**. Hồi quy M0-05 đạt **15/15**. Toàn PoC đạt **48 test và 44 subtest**. Cả ba lượt có 0 lỗi và 0 skip.
@@ -184,14 +184,14 @@ Bốn test bổ sung kiểm payload và quyền sở hữu, sửa không đổi 
 
 ### Biên bản kỹ thuật
 
-- Project `trustpay-arena-m007-954b39993c90`, Docker context local `desktop-linux`, Engine 29.5.3, Compose 5.1.4. Hai service dùng image PostgreSQL Alpine ghim digest `sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab`. DB thực tế chạy PostgreSQL 16.15, revision `m007_001`. [Compose Arena](../../../TrustPay-Infrastructure/arena/compose.m007.yaml)
+- Project `shield-arena-m007-954b39993c90`, Docker context local `desktop-linux`, Engine 29.5.3, Compose 5.1.4. Hai service dùng image PostgreSQL Alpine ghim digest `sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab`. DB thực tế chạy PostgreSQL 16.15, revision `m007_001`. [Compose Arena](../../../SHIELD-Infrastructure/arena/compose.m007.yaml)
 - `checkpoint` và `replay` trên cùng project khớp fingerprint `0a26d3ea6f180db6b83f146f9d468b5ac29b3909d7b5516b4a2cbea0b7a550b5`. Hai bản ghi đã lọc được lưu cùng biên bản. [Checkpoint JSON](evidence/m0-07/checkpoint.json) · [Replay JSON](evidence/m0-07/replay.json) · [Cách chạy lại](M0-07.md#chạy-lại-trên-máy-local)
 
 | ID | Kết quả kỹ thuật | Quan sát |
 |---|---|---|
 | `M0-ARENA-ISO-01` | Đạt local | Compose đã resolve và Docker inspect cho thấy đúng hai container `runner` và `db` thuộc project. Cả hai chạy non-root, root filesystem chỉ đọc, bỏ toàn bộ Linux capability và bật `no-new-privileges`. Runner chỉ có mount đọc script và secret DB runtime. DB có hai SQL bootstrap/fixture chỉ đọc, hai file credential Arena và volume DB mang nhãn đúng project. |
 | `M0-ARENA-ISO-02` | Đạt local | Runner và DB chỉ tham gia một bridge `internal` với gateway mode `isolated`, tắt IPv6 và không có default route IPv4/IPv6 trong runner. Role runtime đọc được marker PostgreSQL từ mạng runner. Đích HTTP tổng hợp ở bridge tách riêng trả đúng dấu kiểm từ một client được phép trên bridge đó. Chính container runner dùng cùng client bị từ chối. Chỉ probe đích vừa dựng, sau đó đã dọn container và mạng probe. [Docker Bridge gateway modes](https://docs.docker.com/engine/network/port-publishing/#gateway-modes) |
-| `M0-ARENA-ISO-03` | Đạt local | `arena_runner` xác thực vào `trustpay_arena_m007` và đọc đúng marker `TRUSTPAY_ARENA_M007`, revision và dấu cấu hình. Role không có quyền admin, role membership, CREATE/TEMP hoặc DML trực tiếp trong schema Arena. Kiểm tra volume và mount credential xác nhận nguồn riêng. Env runtime khớp image và cấu hình cho phép. Tại checkpoint, cờ replay đóng và DB có 0 ví, 0 dòng ledger và 0 lượt chạy. |
+| `M0-ARENA-ISO-03` | Đạt local | `arena_runner` xác thực vào `shield_arena_m007` và đọc đúng marker `SHIELD_ARENA_M007`, revision và dấu cấu hình. Role không có quyền admin, role membership, CREATE/TEMP hoặc DML trực tiếp trong schema Arena. Kiểm tra volume và mount credential xác nhận nguồn riêng. Env runtime khớp image và cấu hình cho phép. Tại checkpoint, cờ replay đóng và DB có 0 ví, 0 dòng ledger và 0 lượt chạy. |
 | `M0-ARENA-ISO-04` | Đạt local. Image phát hành chưa kiểm. | Không có port publish, host mapping, listener ứng dụng hoặc proxy tới runner. Wiring local của repo chưa có route public nối runner hoặc toggle OFF. Chưa có image phát hành để xác minh. Giữ kiểm tra wiring và image public trong cổng release. |
 
 ### Quyết định và bàn giao

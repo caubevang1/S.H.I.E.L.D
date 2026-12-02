@@ -12,4 +12,7 @@ LLM_SESSION_QUOTA = 20
 STT_SESSION_QUOTA = 10
 TTS_RATE_LIMIT_PER_MIN = 6
 POLICY_VERSION = "p0-v1"
-COOKIE_NAME = "__Host-trustpay_sid"
+COOKIE_NAME = "__Host-shield_sid"
+# Tiered Autonomy (30/11/2026) - standing mandate for electricity bill auto-pay (BR-31).
+AUTOPAY_MAX_AMOUNT_VND = 2_000_000
+AUTOPAY_REGISTERED_TTL_SECONDS = 30 * 24 * 3600

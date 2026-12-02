@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Idempotent first-time PostgreSQL role & database bootstrap for TrustPay demo host.
-# Reads DSNs locally from /etc/trustpay/secrets/* and pipes SQL via stdin without
+# Idempotent first-time PostgreSQL role & database bootstrap for S.H.I.E.L.D demo host.
+# Reads DSNs locally from /etc/shield/secrets/* and pipes SQL via stdin without
 # printing credentials to stdout or passing passwords in command arguments.
 
-SECRETS_DIR="${SECRETS_DIR:-/etc/trustpay/secrets}"
+SECRETS_DIR="${SECRETS_DIR:-/etc/shield/secrets}"
 RELEASE_DIR="${RELEASE_DIR:-$(pwd)}"
 COMPOSE_FILE="${COMPOSE_FILE:-$RELEASE_DIR/compose.demo.yml}"
 ENV_FILE="${ENV_FILE:-$RELEASE_DIR/release.env}"
@@ -21,16 +21,16 @@ for f in "$MIGRATION_DSN_FILE" "$RUNTIME_DSN_FILE" "$COMPOSE_FILE" "$ENV_FILE"; 
 done
 
 echo "Waiting for postgres container healthcheck..."
-docker compose --project-name trustpay-demo \
+docker compose --project-name shield-demo \
   --env-file "$ENV_FILE" \
   --file "$COMPOSE_FILE" \
   up -d --wait postgres
 
 python3 - "$MIGRATION_DSN_FILE" "$RUNTIME_DSN_FILE" <<'PY' | \
-docker compose --project-name trustpay-demo \
+docker compose --project-name shield-demo \
   --env-file "$ENV_FILE" \
   --file "$COMPOSE_FILE" \
-  exec -T postgres psql -U trustpay_bootstrap -d postgres -v ON_ERROR_STOP=1
+  exec -T postgres psql -U shield_bootstrap -d postgres -v ON_ERROR_STOP=1
 import re
 import sys
 from pathlib import Path

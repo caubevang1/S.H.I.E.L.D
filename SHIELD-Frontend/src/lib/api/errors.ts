@@ -1,6 +1,6 @@
 import type { ConfirmationResult } from "@/lib/api/types";
 
-export class TrustPayApiError extends Error {
+export class ShieldApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly requestId: string | null;
@@ -18,7 +18,7 @@ export class TrustPayApiError extends Error {
     isNetworkOrTimeout?: boolean;
   }) {
     super(params.message);
-    this.name = "TrustPayApiError";
+    this.name = "ShieldApiError";
     this.status = params.status;
     this.code = params.code;
     this.requestId = params.requestId ?? null;
@@ -47,6 +47,11 @@ const REASON_MESSAGES_VI: Record<string, string> = {
   EXECUTION_LIMIT: "Giao dịch vượt quá giới hạn thực thi cho phép.",
   INSUFFICIENT_FUNDS: "Ví mô phỏng không đủ số dư. Không ghi nợ.",
   OVER_LIMIT: "Hạn mức tối đa là 5.000.000 đ mỗi giao dịch.",
+  STANDING_MANDATE_INVALID: "Ủy quyền tự trả hóa đơn không hợp lệ.",
+  STANDING_MANDATE_SCOPE_MISMATCH: "Giao dịch nằm ngoài phạm vi ủy quyền tự trả.",
+  STANDING_MANDATE_REVOKED: "Ủy quyền tự trả hóa đơn đã bị thu hồi.",
+  STANDING_MANDATE_EXPIRED: "Ủy quyền tự trả hóa đơn đã hết hạn.",
+  STANDING_MANDATE_LIMIT_EXCEEDED: "Hóa đơn vượt hạn mức ủy quyền tự trả.",
   MERCHANT_UNVERIFIED: "Đơn vị thụ hưởng chưa được xác minh trong hệ thống.",
   BILL_ALREADY_PAID: "Hóa đơn kỳ này đã được thanh toán trước đó.",
   CART_ALREADY_CHECKED_OUT: "Giỏ hàng này đã được thanh toán trước đó.",

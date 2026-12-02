@@ -1,18 +1,18 @@
 # Day 4 — Củng cố bảo mật & Bất biến sổ cái (M3 — AgentShield)
 
 **Ngày:** 27/11/2026 (UTC+7) · **Mốc kế hoạch:** M3 — AgentShield  
-**Trạng thái:** **M3 — Passed (5/5 tiêu chí Gate M3 đạt 100%, 0 vi phạm tài chính/bảo mật; EC2 `trustpay.duckdns.org` pass `smoke-https.sh --verify-confirm` 18/18 checks với `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true`, `mock`).**
+**Trạng thái:** **M3 — Passed (5/5 tiêu chí Gate M3 đạt 100%, 0 vi phạm tài chính/bảo mật; EC2 `trustpay.duckdns.org` pass `smoke-https.sh --verify-confirm` 18/18 checks với `SHIELD_PUBLIC_CONFIRM_ENABLED=true`, `mock`).**
 
-[Hướng dẫn nhật ký công việc](../README.md) · [Nhật ký Day 3 (M2)](../day3/README.md) · [Danh mục TrustPay Docs](../../README.md) · [Master Timeline](../../14.%20Master%20timelines.md) · [Staffing Plan](../../15.%20Resource%20%26%20Staffing%20Plan.md) · [Database Design](../../04.%20Database%20design%20%26%20analysis.md) · [API Contracts](../../07.%20API%20contracts.md) · [Security Design](../../10.%20Security%20Design%20%26%20Threat%20Model.md) · [Testing & Evaluation](../../11.%20Testing%20%26%20Evaluation%20Strategy.md)
+[Hướng dẫn nhật ký công việc](../README.md) · [Nhật ký Day 3 (M2)](../day3/README.md) · [Danh mục S.H.I.E.L.D Docs](../../README.md) · [Master Timeline](../../14.%20Master%20timelines.md) · [Staffing Plan](../../15.%20Resource%20%26%20Staffing%20Plan.md) · [Database Design](../../04.%20Database%20design%20%26%20analysis.md) · [API Contracts](../../07.%20API%20contracts.md) · [Security Design](../../10.%20Security%20Design%20%26%20Threat%20Model.md) · [Testing & Evaluation](../../11.%20Testing%20%26%20Evaluation%20Strategy.md)
 
 ---
 
 ## 1. Trạng thái sẵn sàng trước khi mở code M3
 
 - **M2 — Passed (4/4 tiêu chí, Go sang M3):**
-  - **Backend & DB:** Alembic `0002_m2_protected_transfer` đã chạy sạch trên PostgreSQL 16.11 cùng deferred trigger DB-05 (`check_complete_transaction`) và phân quyền tối thiểu `trustpay_runtime`. Confirm Engine (T1/T2/T3), Mandate HMAC-SHA256 TTL 120s, `ToolGateway` 8 tool, LangGraph Nhánh A (`TRANSFER`/`QUERY`), và các route draft/confirm/lookup/history/security đều hoạt động (`ruff`, `mypy --strict` 80 files, `pytest` 24/24 pass).
+  - **Backend & DB:** Alembic `0002_m2_protected_transfer` đã chạy sạch trên PostgreSQL 16.11 cùng deferred trigger DB-05 (`check_complete_transaction`) và phân quyền tối thiểu `shield_runtime`. Confirm Engine (T1/T2/T3), Mandate HMAC-SHA256 TTL 120s, `ToolGateway` 8 tool, LangGraph Nhánh A (`TRANSFER`/`QUERY`), và các route draft/confirm/lookup/history/security đều hoạt động (`ruff`, `mypy --strict` 80 files, `pytest` 24/24 pass).
   - **Frontend & E2E:** Next.js 16 đã nối live API (`NEXT_PUBLIC_MOCK_API=false`) qua same-origin `/api/v1/*`, đạt `eslint .`, `tsc --noEmit`, `pnpm build` và Playwright baseline `E2E-01`/`E2E-02` (2/2 pass, 0 optimistic debit).
-  - **AWS EC2 (`https://trustpay.duckdns.org`):** Đã publish GHCR digests M2, cấp TLS Let's Encrypt qua Caddy và vượt qua `smoke-https.sh` (14/14 checks). Hiện đang giữ **`TRUSTPAY_PUBLIC_CONFIRM_ENABLED=false`** (`503 API_UNAVAILABLE`) và **`TRUSTPAY_PROVIDER_MODE=mock`** chờ qua Gate M3.
+  - **AWS EC2 (`https://trustpay.duckdns.org`):** Đã publish GHCR digests M2, cấp TLS Let's Encrypt qua Caddy và vượt qua `smoke-https.sh` (14/14 checks). Hiện đang giữ **`SHIELD_PUBLIC_CONFIRM_ENABLED=false`** (`503 API_UNAVAILABLE`) và **`SHIELD_PROVIDER_MODE=mock`** chờ qua Gate M3.
 - **Các khoảng trống cần đóng dứt điểm trong Day 4 (đối chiếu code M2 với tài liệu `04`/`07`/`08`/`10`/`11`):**
   - Chưa có tác vụ đối soát vận hành nội bộ chốt các bản ghi `PENDING` bị kẹt sau crash T1 khi quá TTL mandate 120s (Doc 04 §4.3, Doc 09 §09.8).
   - Một số nhánh lỗi biên ở `confirm_service.py`, `draft_service.py` và `identity/service.py` cần chuẩn hóa: đồng bộ `error.code == error.confirmation.reasonCode`, bắt lỗi DB ở T3 về `503 CONFIRMATION_OUTCOME_UNAVAILABLE`, kiểm tường minh 0 `transactions` trước khi chốt T3, chuẩn hóa đồng hồ `db_clock(db)` và thứ tự khóa §4.1 trong `reset_session`.
@@ -26,7 +26,7 @@
 
 Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md), [Database Design §3–§4](../../04.%20Database%20design%20%26%20analysis.md), [API Contracts §6](../../07.%20API%20contracts.md), [Security Design §10.6–§10.8](../../10.%20Security%20Design%20%26%20Threat%20Model.md) và [Testing Strategy §11.3–§11.4](../../11.%20Testing%20%26%20Evaluation%20Strategy.md).
 
-**Thứ tự triển khai (song song A & B, hợp nhất tại cổng M3-07):** **A** hoàn thiện hardening backend + tác vụ đối soát (`M3-01`) trước rồi chạy loạt suite PostgreSQL 16 (`M3-02 → M3-03`); song song **B** harden UI recovery/edit/cancel/security (`M3-05`). Khi `M3-01` và `M3-05` xanh, cả hai chạy `M3-04` (audit canary + boundary) và `M3-06` (`E2E-04`–`E2E-09`). Cuối ngày, **chỉ sau khi đạt 100% Gate M3 (0 vi phạm tài chính/bảo mật)**, A và B thực hiện `M3-07` để mở `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true` trên EC2.
+**Thứ tự triển khai (song song A & B, hợp nhất tại cổng M3-07):** **A** hoàn thiện hardening backend + tác vụ đối soát (`M3-01`) trước rồi chạy loạt suite PostgreSQL 16 (`M3-02 → M3-03`); song song **B** harden UI recovery/edit/cancel/security (`M3-05`). Khi `M3-01` và `M3-05` xanh, cả hai chạy `M3-04` (audit canary + boundary) và `M3-06` (`E2E-04`–`E2E-09`). Cuối ngày, **chỉ sau khi đạt 100% Gate M3 (0 vi phạm tài chính/bảo mật)**, A và B thực hiện `M3-07` để mở `SHIELD_PUBLIC_CONFIRM_ENABLED=true` trên EC2.
 
 ### A. Luồng A — Backend Hardening, Concurrency, T1/T2/T3 & Financial Oracle
 
@@ -52,12 +52,12 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md), [Database Desi
     - `VT-07/lock-wait-ttl-recheck`: mandate hết hạn trong khi T2 chờ khóa → đọc lại `clock_timestamp()` sau lock và từ chối `MANDATE_EXPIRED`.
     - `VT-07/concurrent-same-key` & `VT-07/concurrent-diff-key`: cùng key thực thi tối đa 1 lần (`200`/`202`); khác key trên cùng draft bị chặn `409 DRAFT_CONFIRMATION_PENDING` / `409 DRAFT_ALREADY_SUCCEEDED`.
     - `VT-09/*` (Idempotency & Crash Recovery): replay cùng key/fingerprint sau khi draft đổi version/hết hạn vẫn trả kết quả bản gốc; khác fingerprint (đổi version hoặc đổi `draftId`) → `409 IDEMPOTENCY_CONFLICT`; crash sau T1 (`PENDING`) → `GET /confirmations/status` trả `200 PENDING` không mutate, replay trả `202 PENDING` không chạy lại T2, reconciliation trước TTL không đổi trạng thái và sau TTL chốt `EXPIRED / MANDATE_EXPIRED`; mất response sau T2 commit → lookup GET đọc đúng receipt cũ và T3 không ghi đè `SUCCEEDED`; lỗi T3 trả `503 CONFIRMATION_OUTCOME_UNAVAILABLE` không có `error.confirmation` giả.
-    - `VT-10/*` (Receipt authority & Immutability): `GET /transactions` chỉ chứa giao dịch `SUCCEEDED` (loại `PENDING`/`REJECTED`/`FAILED`/`CANCELLED`/`EXPIRED` và hóa đơn `seed_paid`); `trustpay_runtime` bị từ chối mọi `UPDATE`/`DELETE`/`TRUNCATE` trên 6 bảng bất biến.
+    - `VT-10/*` (Receipt authority & Immutability): `GET /transactions` chỉ chứa giao dịch `SUCCEEDED` (loại `PENDING`/`REJECTED`/`FAILED`/`CANCELLED`/`EXPIRED` và hóa đơn `seed_paid`); `shield_runtime` bị từ chối mọi `UPDATE`/`DELETE`/`TRUNCATE` trên 6 bảng bất biến.
   - **Điều kiện xong:** 100% ca `VT-07/*`, `VT-09/*`, `VT-10/*` pass ổn định trên PostgreSQL 16 (không flake) và vượt qua Financial Oracle.
 
 - [x] **M3-04 · Kiểm thử Audit Correlation, Privacy Canary & Ranh giới Agent (`VT-11`, `VT-12`) — A + B.** [Chi tiết M3-04](M3-04.md)
   - **Đầu ra:**
-    - `VT-11/*`: kiểm `correlationId` nối trọn chuỗi `TURN_RECORDED → DRAFT_PREPARED → POLICY_EVALUATED → CONFIRMATION_FINALIZED / LEDGER_COMMITTED` (tách biệt rõ bị chặn vs commit); tiêm **dấu bí mật tổng hợp (canary)** đại diện cho Demo PIN, cookie token, `Idempotency-Key`, khóa HMAC và thông tin nhạy cảm mẫu → xác minh **0 rò rỉ** trong API responses, `security_events`, `messages`, `receipts`, log HTTP JSON (`trustpay.http`) và payload gửi ra `MockLLMAdapter`.
+    - `VT-11/*`: kiểm `correlationId` nối trọn chuỗi `TURN_RECORDED → DRAFT_PREPARED → POLICY_EVALUATED → CONFIRMATION_FINALIZED / LEDGER_COMMITTED` (tách biệt rõ bị chặn vs commit); tiêm **dấu bí mật tổng hợp (canary)** đại diện cho Demo PIN, cookie token, `Idempotency-Key`, khóa HMAC và thông tin nhạy cảm mẫu → xác minh **0 rò rỉ** trong API responses, `security_events`, `messages`, `receipts`, log HTTP JSON (`shield.http`) và payload gửi ra `MockLLMAdapter`.
     - `VT-12/*`: mở rộng `tests/architecture/test_import_boundaries.py` và integration test xác minh `agent/` & `ToolGateway` không tiếp cận port cấp quyền/ký mandate/ghi sổ, **không giữ transaction/DB lock khi chờ LLM inference**, và không tồn tại đường bypass policy hay tham chiếu Arena/Shield OFF trong protected app.
   - **Điều kiện xong:** `VT-11/*`, `VT-12/*` và `tests/architecture/` pass 100%; 0 canary leak.
 
@@ -72,7 +72,7 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md), [Database Desi
   - **Điều kiện xong:** `pnpm exec eslint .`, `pnpm exec tsc --noEmit`, `NEXT_PUBLIC_MOCK_API=false pnpm build` đạt 0 lỗi; không lưu `demoPin` vào query cache/storage; 0 optimistic debit.
 
 - [x] **M3-06 · Mở rộng Bộ kiểm thử Playwright E2E Hardening (`E2E-04`–`E2E-09`) — B.** [Chi tiết M3-06](M3-06.md)
-  - **Đầu ra:** File `TrustPay-Frontend/e2e/m3-agentshield-hardening.spec.ts` chạy trên stack thật (`NEXT_PUBLIC_MOCK_API=false` + FastAPI + PostgreSQL 16 + Mock Provider), gắn bộ đếm mutation `POST /api/v1/drafts/*/confirm`:
+  - **Đầu ra:** File `SHIELD-Frontend/e2e/m3-agentshield-hardening.spec.ts` chạy trên stack thật (`NEXT_PUBLIC_MOCK_API=false` + FastAPI + PostgreSQL 16 + Mock Provider), gắn bộ đếm mutation `POST /api/v1/drafts/*/confirm`:
     - `E2E-04` (Ambiguity): tên trùng (`Minh`) và thiếu đơn vị tiền (`năm mươi`) buộc hỏi lại, không sinh draft confirmable và 0 debit.
     - `E2E-05` (Idempotent Confirm): nhấn xác nhận lặp / double-click chỉ ghi đúng 1 receipt và trừ tiền 1 lần.
     - `E2E-06` (Edit & Cancel Draft): sửa draft `v1 → v2` (đổi số tiền/ghi chú/người nhận) → xác nhận `v2` thành công; hủy draft trước khi thực thi → 0 debit và không thể confirm.
@@ -87,7 +87,7 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md), [Database Desi
   - **Điều kiện tiên quyết (No-go nếu thiếu):** Toàn bộ `M3-01`–`M3-06` đạt 100%, CI xanh trên commit ứng viên và **0 vi phạm tài chính/bảo mật**. Nếu bất kỳ ca nào thuộc `VT-01`, `VT-05–07`, `VT-09–12` thất bại, **dừng mở đường ghi** và ưu tiên sửa trước khi sang M4.
   - **Đầu ra:**
     - Chạy `.github/workflows/release-images.yml` (`publish=true`) trên commit ứng viên M3 để lấy cặp image digest `linux/amd64` mới (`backend@sha256:...`, `frontend@sha256:...`).
-    - Trên EC2 (`trustpay-demo`) qua SSM: cập nhật `release.env` sang digest M3, chuyển **`TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true`** (giữ nguyên **`TRUSTPAY_PROVIDER_MODE=mock`** cho tới Live Gate M4), kiểm `docker compose config --quiet` và recreate với `--no-build --wait`.
+    - Trên EC2 (`shield-demo`) qua SSM: cập nhật `release.env` sang digest M3, chuyển **`SHIELD_PUBLIC_CONFIRM_ENABLED=true`** (giữ nguyên **`SHIELD_PROVIDER_MODE=mock`** cho tới Live Gate M4), kiểm `docker compose config --quiet` và recreate với `--no-build --wait`.
     - Chạy `smoke-https.sh trustpay.duckdns.org` và kiểm chứng từ mạng ngoài (B kiểm chéo trên trình duyệt độc lập): tạo 2 phiên độc lập, xác nhận chuyển tiền mô phỏng qua Demo PIN trả `200 SUCCEEDED` + 1 receipt + số dư giảm khớp, sai PIN/CSRF bị chặn `403`, route nội bộ/Arena trả `404`.
     - Cập nhật biên bản Gate M3 (commit SHA, digests, kết quả `VT-01`, `VT-05–07`, `VT-09–12`, `E2E-01/02/04–09`, kết quả smoke HTTPS) vào `day4/` và `09. Deployment infrastructure.md`.
   - **Điều kiện xong:** Gate M3 đạt 5/5 tiêu chí; EC2 confirm live (`mock`) pass smoke HTTPS từ mạng ngoài và được A + B cùng xác nhận.
@@ -102,15 +102,15 @@ Bám [Master Timeline §14.2](../../14.%20Master%20timelines.md), [Database Desi
 | 2 | Cạnh tranh có thứ tự (edit/cancel/reset/balance/key), rollback giữa 2 bút toán, đối soát T1/T2/T3 và bất biến chứng từ đạt chuẩn Financial Oracle | `pytest` integration `VT-07/*`, `VT-09/*`, `VT-10/*` + CLI `reconciliation.py` trên PostgreSQL 16 thật | **Đạt** (`7/7` ca pass + Financial Oracle sạch) |
 | 3 | Truy vết `correlationId`, 0 rò rỉ canary nhạy cảm và ranh giới Agent/ToolGateway (0 DB lock khi inference) đạt 100% | `pytest` `VT-11/*`, `VT-12/*` + `tests/architecture/` | **Đạt** (`4/4` architecture + `2/2` VT-11/12 pass) |
 | 4 | Frontend xử lý chuẩn edit/cancel/error/401 và khôi phục `PENDING`/`UNKNOWN` chỉ đọc (0 auto-retry confirm) | `eslint .`, `tsc --noEmit`, `NEXT_PUBLIC_MOCK_API=false pnpm build` + Playwright `E2E-01`, `E2E-02`, `E2E-04`–`E2E-09` | **Đạt** (Build 0 lỗi + Playwright `8/8` pass 18.6s) |
-| 5 | Mở cổng confirm công khai (`TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true`, `mock`) trên `trustpay.duckdns.org` chỉ sau khi đạt 4/4 cổng trên | GHCR `@sha256:` digests M3 + `smoke-https.sh --verify-confirm` + kiểm chéo trình duyệt ngoài của B | **Đạt** (`smoke-https.sh --verify-confirm trustpay.duckdns.org` pass 18/18 checks; xem [biên bản M3-07](M3-07.md)) |
+| 5 | Mở cổng confirm công khai (`SHIELD_PUBLIC_CONFIRM_ENABLED=true`, `mock`) trên `trustpay.duckdns.org` chỉ sau khi đạt 4/4 cổng trên | GHCR `@sha256:` digests M3 + `smoke-https.sh --verify-confirm` + kiểm chéo trình duyệt ngoài của B | **Đạt** (`smoke-https.sh --verify-confirm trustpay.duckdns.org` pass 18/18 checks; xem [biên bản M3-07](M3-07.md)) |
 
 ---
 
 ## 4. Rủi ro cần theo dõi & Quy tắc No-go trong Day 4
 
-- **No-go không miễn trừ (Timeline §14.5 & Security Design §10.8.3):** Bất kỳ lỗi ghi trái phép, double debit, số dư âm/lệch sổ, truy cập chéo phiên, lộ canary bí mật, bypass policy hoặc test cạnh tranh PG16 thất bại đều **chặn ngay việc bật `TRUSTPAY_PUBLIC_CONFIRM_ENABLED=true` trên EC2** và chặn chuyển sang M4 cho tới khi sửa xong và chạy lại toàn bộ nhóm VT liên quan.
+- **No-go không miễn trừ (Timeline §14.5 & Security Design §10.8.3):** Bất kỳ lỗi ghi trái phép, double debit, số dư âm/lệch sổ, truy cập chéo phiên, lộ canary bí mật, bypass policy hoặc test cạnh tranh PG16 thất bại đều **chặn ngay việc bật `SHIELD_PUBLIC_CONFIRM_ENABLED=true` trên EC2** và chặn chuyển sang M4 cho tới khi sửa xong và chạy lại toàn bộ nhóm VT liên quan.
 - **Tránh test chập chờn (flaky concurrency tests):** Không dùng `sleep` để canh race condition trong `VT-07`; bắt buộc dùng điểm đồng bộ barrier giữa 2 kết nối PostgreSQL độc lập và điều khiển thời gian kiểm TTL trực tiếp.
-- **Giữ nguyên phạm vi provider & biến thể:** Không bật Google Gemini / Azure Speech live trên EC2 trong Day 4 (`TRUSTPAY_PROVIDER_MODE=mock`); không mở rộng sang `PAY_BILL`/`CINEMA_CHECKOUT` trước khi đường ghi cốt lõi đạt Gate M3.
+- **Giữ nguyên phạm vi provider & biến thể:** Không bật Google Gemini / Azure Speech live trên EC2 trong Day 4 (`SHIELD_PROVIDER_MODE=mock`); không mở rộng sang `PAY_BILL`/`CINEMA_CHECKOUT` trước khi đường ghi cốt lõi đạt Gate M3.
 
 ---
 

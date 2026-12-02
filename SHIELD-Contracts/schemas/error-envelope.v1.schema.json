@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://trustpay.local/schemas/error-envelope.v1.schema.json",
-  "title": "TrustPay Error Envelope v1",
+  "$id": "https://shield.local/schemas/error-envelope.v1.schema.json",
+  "title": "S.H.I.E.L.D Error Envelope v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["error", "meta"],
@@ -76,7 +76,7 @@
           }
         },
         "confirmation": {
-          "$ref": "https://trustpay.local/schemas/confirmation.v1.schema.json#/$defs/ConfirmationResult"
+          "$ref": "https://shield.local/schemas/confirmation.v1.schema.json#/$defs/ConfirmationResult"
         }
       }
     },

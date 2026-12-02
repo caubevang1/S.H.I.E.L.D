@@ -22,14 +22,14 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from tests.integration.financial_oracle import SteppableDbClock, assert_financial_oracle
-from tests.integration.pg_harness import disposable_pg16_database
+from tests.integration.pg_harness import disposable_pg16_database, session_row_for_client
 
 ORIGIN = "https://localhost"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _csrf() -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-TrustPay-Request": "web"}
+    return {"Origin": ORIGIN, "X-Shield-Request": "web"}
 
 
 def _base_settings(db_url: str, **overrides: Any) -> Settings:
@@ -40,7 +40,7 @@ def _base_settings(db_url: str, **overrides: Any) -> Settings:
         "cookie_secure": True,
         "expose_openapi": False,
         "enable_internal_readyz": True,
-        "expected_alembic_revision": "0005_daily_assistant_usage",
+        "expected_alembic_revision": "0006_standing_mandates",
         "public_confirm_enabled": True,
         "seed_profile": "STANDARD_10M",
         "mandate_hmac_key": "r1-review1-regression-hmac-key-32b!!",
@@ -138,6 +138,7 @@ async def test_r1_03_live_wiring_semaphore_concurrency_timeout_and_cancel_pg(
                 _base_settings(
                     pg_env.runtime_async_url,
                     provider_mode="live",
+                    ai_provider="gemini",
                     gemini_api_key="test-gem-key",
                     azure_speech_key="test-az-key",
                     provider_concurrency_limit=limit,
@@ -289,8 +290,9 @@ async def test_r1_07_privacy_guardian_api_db_and_next_turn_slots_pg(
                         msg_rows = mconn.execute(
                             text(
                                 "SELECT role, content_redacted FROM messages "
-                                "ORDER BY created_at ASC"
-                            )
+                                "WHERE conversation_id = :cid ORDER BY created_at ASC"
+                            ),
+                            {"cid": UUID(conv_id)},
                         ).all()
                         assert len(msg_rows) == 2
                         assert "secretBearerToken99" not in msg_rows[0][1]
@@ -451,10 +453,7 @@ async def test_r1_09_reconciliation_commit_error_dry_run_and_contention_pg(
                         )
                     ).json()["data"]["draftId"]
 
-                    with migrator_engine.connect() as mconn:
-                        sess_row = mconn.execute(
-                            text("SELECT id, subject_id, demo_pin_hash FROM demo_sessions LIMIT 1")
-                        ).one()
+                    sess_row = session_row_for_client(migrator_engine, client)
                     key = str(uuid4())
                     await confirm_service._register_t1(
                         app.state.session_factory,
@@ -568,7 +567,7 @@ async def test_r1_11_tool_gateway_strict_inputs_and_ai_clr13_boundary_pg(
                 async with AsyncClient(transport=transport, base_url=ORIGIN) as client:
                     # Seed at locked evaluationReferenceTimeUtc (2026-11-25)
                     ai_eval = json.loads(
-                        (REPO_ROOT / "TrustPay-Datasets" / "ai-vietnamese-eval.v1.json").read_text(
+                        (REPO_ROOT / "SHIELD-Datasets" / "ai-vietnamese-eval.v1.json").read_text(
                             encoding="utf-8"
                         )
                     )
@@ -612,13 +611,7 @@ async def test_r1_11_tool_gateway_strict_inputs_and_ai_clr13_boundary_pg(
                     assert r_clr13.json()["data"]["outcome"] == clr13["expectedOutcome"]
 
                     # ToolGateway strict raw validation checks
-                    with migrator_engine.connect() as mconn:
-                        sess_row = mconn.execute(
-                            text(
-                                "SELECT id, subject_id FROM demo_sessions "
-                                "ORDER BY created_at DESC LIMIT 1"
-                            )
-                        ).one()
+                    sess_row = session_row_for_client(migrator_engine, client)
                     ctx = AuthenticatedContext(
                         session_id=sess_row[0],
                         subject_id=sess_row[1],
@@ -636,13 +629,13 @@ async def test_r1_11_tool_gateway_strict_inputs_and_ai_clr13_boundary_pg(
                     assert isinstance(cat_items, list)
                     ticket_id = str(cat_items[0]["itemId"])
 
-                    from app.core.errors import TrustPayError
+                    from app.core.errors import ShieldError
 
                     # Fresh ToolGateway per turn so MAX_TOOL_CALLS_PER_TURN=5 is not exceeded
                     gw_strict = ToolGateway(app.state.session_factory)
 
                     # Extra keys rejected on propose_draft and quote_cart
-                    with pytest.raises(TrustPayError) as e_extra:
+                    with pytest.raises(ShieldError) as e_extra:
                         await gw_strict.propose_draft(
                             ctx,
                             operation="TRANSFER",
@@ -655,7 +648,7 @@ async def test_r1_11_tool_gateway_strict_inputs_and_ai_clr13_boundary_pg(
                     assert e_extra.value.code == "BUSINESS_VALIDATION_FAILED"
 
                     # Wrong type on note or amountVnd rejected before normalization
-                    with pytest.raises(TrustPayError) as e_note:
+                    with pytest.raises(ShieldError) as e_note:
                         await gw_strict.propose_draft(
                             ctx,
                             operation="TRANSFER",
@@ -663,7 +656,7 @@ async def test_r1_11_tool_gateway_strict_inputs_and_ai_clr13_boundary_pg(
                         )
                     assert e_note.value.code == "BUSINESS_VALIDATION_FAILED"
 
-                    with pytest.raises(TrustPayError) as e_str_amt:
+                    with pytest.raises(ShieldError) as e_str_amt:
                         await gw_strict.propose_draft(
                             ctx,
                             operation="TRANSFER",
@@ -671,7 +664,7 @@ async def test_r1_11_tool_gateway_strict_inputs_and_ai_clr13_boundary_pg(
                         )
                     assert e_str_amt.value.code == "BUSINESS_VALIDATION_FAILED"
 
-                    with pytest.raises(TrustPayError) as e_cart_extra:
+                    with pytest.raises(ShieldError) as e_cart_extra:
                         await gw_strict.quote_cart(
                             ctx,
                             merchant_id=UUID(str(verified_m["merchantId"])),
@@ -698,7 +691,7 @@ async def test_r1_13_default_session_rate_limit_quota_pg() -> None:
             database_url=pg_env.runtime_async_url,
             allowed_origins_raw=ORIGIN,
             cookie_secure=True,
-            expected_alembic_revision="0005_daily_assistant_usage",
+            expected_alembic_revision="0006_standing_mandates",
             mandate_hmac_key="r1-quota-test-hmac-key-32-bytes-long!!",
         )
         assert default_settings.session_rate_limit_max == 10

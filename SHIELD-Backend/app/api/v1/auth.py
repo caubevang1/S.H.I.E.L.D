@@ -7,7 +7,7 @@ from pydantic import Field, StringConstraints, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.core.schemas import StrictModel
 from app.core.strict_json import loads_strict_json
 from app.modules.identity.dependencies import get_db_session, require_session
@@ -77,8 +77,8 @@ def _clear_auth_cookie(response: Response, secure: bool) -> None:
     )
 
 
-def _validation_error(exc: ValidationError, msg: str) -> TrustPayError:
-    return TrustPayError(
+def _validation_error(exc: ValidationError, msg: str) -> ShieldError:
+    return ShieldError(
         status_code=400,
         code="INVALID_REQUEST",
         message=msg,
@@ -103,7 +103,7 @@ async def register_account(
         f"register:{_client_bucket_key(request)}"
     )
     if not allowed:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=429,
             code="RATE_LIMITED",
             message="Bạn đã thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
@@ -150,7 +150,7 @@ async def login_account(
         f"login:{_client_bucket_key(request)}"
     )
     if not allowed:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=429,
             code="RATE_LIMITED",
             message="Quá số lần đăng nhập cho phép. Vui lòng thử lại sau.",

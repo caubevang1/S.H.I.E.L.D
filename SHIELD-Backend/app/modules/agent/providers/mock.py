@@ -75,7 +75,92 @@ _SPENDING_SUMMARY_CUES = (
 )
 
 
+_OPEN_ANALYSIS_CUES = (
+    "phân tích",
+    "tổng quan",
+    "tình hình",
+    "điểm qua",
+    "báo cáo chi tiêu",
+)
+_AUTOPAY_CUES = ("tự trả", "tự động trả", "tự động thanh toán", "ủy quyền trả", "ủy quyền tự")
+_ANALYSIS_TASK_RE = re.compile(r'<analysis_task step="(\d+)"[^>]*must_finish="(true|false)"')
+_ANALYSIS_RECORDS_RE = re.compile(r"<analysis_records>(.*?)</analysis_records>", re.DOTALL)
+
 _KNOWN_NAMES = ("mẹ", "an", "bình", "minh")
+
+
+def _analysis_step_mock(payload: str) -> str:
+    """Deterministic Tier-1 analysis loop script (offline CI)."""
+    lower = _extract_user_message(payload).lower()
+    task = _ANALYSIS_TASK_RE.search(payload)
+    must_finish = bool(task and task.group(2) == "true")
+    records: dict[str, object] = {}
+    rec_match = _ANALYSIS_RECORDS_RE.search(payload)
+    if rec_match:
+        try:
+            loaded = json.loads(rec_match.group(1))
+            if isinstance(loaded, dict):
+                records = loaded
+        except json.JSONDecodeError:
+            records = {}
+
+    wants_autopay = "ủy quyền" in lower or "tự động" in lower or "tự trả" in lower
+    if not must_finish:
+        calls: list[dict[str, object]] = []
+        if "get_spending_summary" not in records:
+            calls.append({"tool": "get_spending_summary"})
+        if wants_autopay and "list_autopay_mandates" not in records:
+            calls.append({"tool": "list_autopay_mandates"})
+        if calls:
+            return json.dumps({"action": "CALL_TOOLS", "calls": calls[:2]}, ensure_ascii=False)
+
+    parts: list[str] = []
+    facts: list[dict[str, object]] = []
+
+    def fact(ref: str, fmt: str) -> str:
+        fid = f"f{len(facts) + 1}"
+        facts.append({"id": fid, "ref": ref, "format": fmt})
+        return "{{" + fid + "}}"
+
+    summary = records.get("get_spending_summary")
+    if isinstance(summary, dict):
+        parts.append(
+            f"Trong phiên bạn đã chi {fact('get_spending_summary.paidSessionVnd', 'VND')} "
+            f"qua {fact('get_spending_summary.transactionCount', 'COUNT')} giao dịch."
+        )
+        cmp_ = summary.get("billComparison")
+        if isinstance(cmp_, dict) and isinstance(cmp_.get("previousAmountVnd"), int):
+            parts.append(
+                "Hóa đơn điện kỳ này là "
+                f"{fact('get_spending_summary.billComparison.currentAmountVnd', 'VND')}, "
+                f"chênh {fact('get_spending_summary.billComparison.deltaVnd', 'VND')} "
+                f"({fact('get_spending_summary.billComparison.deltaPercentDisplay', 'PERCENT')}) "
+                "so với kỳ trước."
+            )
+        parts.append(
+            f"Số dư hiện tại là {fact('get_spending_summary.balanceVnd', 'VND')}."
+        )
+    plan = records.get("spending_plan")
+    if isinstance(plan, dict) and isinstance(plan.get("reservedVnd"), int) and plan["reservedVnd"]:
+        parts.append(
+            f"Sau khi chừa {fact('spending_plan.reservedVnd', 'VND')} "
+            f"bạn còn {fact('spending_plan.availableNowVnd', 'VND')} có thể chi."
+        )
+    mandates = records.get("list_autopay_mandates")
+    if isinstance(mandates, list):
+        if mandates:
+            parts.append(
+                "Bạn đang ủy quyền tự trả hóa đơn điện tối đa "
+                f"{fact('list_autopay_mandates[0].maxAmountVnd', 'VND')} mỗi hóa đơn."
+            )
+        else:
+            parts.append("Bạn chưa có ủy quyền tự trả hóa đơn nào.")
+    if not parts:
+        parts.append("Mình chưa có dữ liệu đã xác minh để phân tích.")
+    return json.dumps(
+        {"action": "FINISH", "answer": {"text": " ".join(parts), "facts": facts}},
+        ensure_ascii=False,
+    )
 
 
 def _extract_user_message(payload: str) -> str:
@@ -276,6 +361,10 @@ class MockLLMAdapter:
         max_output_tokens: int,
         timeout_seconds: float,
     ) -> str:
+        # Tier 1: bounded read-only analysis loop step
+        if "<analysis_task" in user_payload:
+            return _analysis_step_mock(user_payload)
+
         # Call #2: Branch B CartSelectionProposal
         if "<trusted_backend_records>" in user_payload:
             return _plan_cinema_cart_mock(user_payload)
@@ -290,6 +379,45 @@ class MockLLMAdapter:
                     "intent": "UNKNOWN",
                     "status": "UNSUPPORTED",
                     "slots": {},
+                    "missingFields": [],
+                    "clarifyingQuestion": None,
+                },
+                ensure_ascii=False,
+            )
+
+        # Tiered Autonomy: standing-mandate setup proposal (electricity bills only).
+        if pending_intent == "SET_AUTOPAY" or (
+            any(cue in lower for cue in _AUTOPAY_CUES) and "điện" in lower and "?" not in lower
+        ):
+            cap_clause = re.search(
+                r"(?:không quá|tối đa|dưới|nếu|≤|<=)\s+([^.!?\n]+)", lower
+            )
+            cap_text = cap_clause.group(1) if cap_clause else lower
+            cap_vnd, cap_ambiguous = _parse_amount_vnd(cap_text)
+            if pending_intent == "SET_AUTOPAY" and cap_vnd is None:
+                cap_vnd, cap_ambiguous = _parse_amount_vnd(lower)
+            if cap_vnd is None or cap_ambiguous:
+                return json.dumps(
+                    {
+                        "intent": "SET_AUTOPAY",
+                        "status": "NEED_CLARIFICATION",
+                        "slots": {
+                            "billType": "ELECTRICITY",
+                            **({"amountAmbiguous": True} if cap_ambiguous else {}),
+                        },
+                        "missingFields": ["maxAmountVnd"],
+                        "clarifyingQuestion": (
+                            "Bạn muốn ủy quyền tự trả hóa đơn điện tối đa bao nhiêu VND "
+                            "mỗi hóa đơn?"
+                        ),
+                    },
+                    ensure_ascii=False,
+                )
+            return json.dumps(
+                {
+                    "intent": "SET_AUTOPAY",
+                    "status": "READY_FOR_SETUP",
+                    "slots": {"billType": "ELECTRICITY", "maxAmountVnd": cap_vnd},
                     "missingFields": [],
                     "clarifyingQuestion": None,
                 },
@@ -396,6 +524,26 @@ class MockLLMAdapter:
                         "Bạn muốn kiểm tra giao dịch nào? Vui lòng cung cấp mã giao dịch (UUID) "
                         'hoặc nói rõ "giao dịch gần nhất".'
                     ),
+                },
+                ensure_ascii=False,
+            )
+
+        # 1b. Tier-1 open analysis (multi-part financial questions)
+        spent_q = any(cue in lower for cue in _SPENDING_SUMMARY_CUES) or "chi tiêu" in lower
+        bill_q = ("điện" in lower) and any(cue in lower for cue in _BILL_COMPARISON_CUES)
+        autopay_q = "ủy quyền" in lower and "?" in lower
+        if not any(cue in lower for cue in _SPENDING_PLAN_CUES) and (
+            any(cue in lower for cue in _OPEN_ANALYSIS_CUES)
+            or (spent_q and bill_q)
+            or autopay_q
+        ):
+            return json.dumps(
+                {
+                    "intent": "QUERY",
+                    "status": "ANSWER_ONLY",
+                    "slots": {"queryType": "OPEN_ANALYSIS"},
+                    "missingFields": [],
+                    "clarifyingQuestion": None,
                 },
                 ensure_ascii=False,
             )

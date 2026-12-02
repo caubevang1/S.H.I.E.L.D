@@ -73,7 +73,7 @@ class OpenAITranscriber:
             raise VoiceError("STT_MODEL_NOT_AVAILABLE")
 
     def __call__(self, clip: bytes) -> str:
-        boundary = f"trustpay-{uuid4().hex}"
+        boundary = f"shield-{uuid4().hex}"
         body = (
             f'--{boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n{STT_MODEL}\r\n'
             f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.webm"\r\n'
@@ -152,7 +152,7 @@ class AzureSynthesizer:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", api_key) or not re.fullmatch(r"[a-z0-9]+", region):
             raise VoiceError("AZURE_TTS_CONFIG_MISSING_OR_INVALID")
         self._host = f"{region}.tts.speech.microsoft.com"
-        self._headers = {"Ocp-Apim-Subscription-Key": api_key, "User-Agent": "TrustPay-M0-04"}
+        self._headers = {"Ocp-Apim-Subscription-Key": api_key, "User-Agent": "S.H.I.E.L.D-M0-04"}
 
     def check_voice(self) -> None:
         data = _request(

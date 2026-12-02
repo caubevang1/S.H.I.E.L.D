@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from app.modules.agent.analysis import make_analysis_loop_node
+from app.modules.agent.autopay_setup import make_autopay_setup_node
 from app.modules.agent.nodes import (
     TurnInput,
     TurnState,
@@ -51,6 +53,8 @@ def build_agent_graph(llm: LLMProviderPort, gateway: ToolGatewayPort) -> Any:
     graph.add_node("query_lookup", cast(Any, make_query_lookup_node(gateway)))
     graph.add_node("steward_plan", cast(Any, make_steward_plan_node(gateway)))
     graph.add_node("propose_draft", cast(Any, make_propose_draft_node(gateway)))
+    graph.add_node("analysis_loop", cast(Any, make_analysis_loop_node(llm, gateway)))
+    graph.add_node("autopay_setup", cast(Any, make_autopay_setup_node(gateway)))
 
     graph.add_edge(START, "sanitize")
     graph.add_conditional_edges(
@@ -78,6 +82,8 @@ def build_agent_graph(llm: LLMProviderPort, gateway: ToolGatewayPort) -> Any:
             "cinema_fetch": "cinema_fetch",
             "query_lookup": "query_lookup",
             "steward_plan": "steward_plan",
+            "analysis_loop": "analysis_loop",
+            "autopay_setup": "autopay_setup",
             "finish": END,
         },
     )
@@ -117,4 +123,6 @@ def build_agent_graph(llm: LLMProviderPort, gateway: ToolGatewayPort) -> Any:
     )
     graph.add_edge("propose_draft", END)
     graph.add_edge("query_lookup", END)
+    graph.add_edge("analysis_loop", END)
+    graph.add_edge("autopay_setup", END)
     return graph.compile()

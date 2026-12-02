@@ -219,7 +219,7 @@ async def _run_cli(limit: int, dry_run: bool) -> ReconciliationSummary:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="TrustPay internal reconciliation CLI for expired PENDING confirmations."
+        description="S.H.I.E.L.D internal reconciliation CLI for expired PENDING confirmations."
     )
     parser.add_argument("--limit", type=int, default=100, help="Maximum candidates per run.")
     parser.add_argument(

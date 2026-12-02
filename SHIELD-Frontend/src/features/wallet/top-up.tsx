@@ -6,8 +6,8 @@ import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { trustPayClient } from "@/lib/api/client";
-import { TrustPayApiError } from "@/lib/api/errors";
+import { shieldClient } from "@/lib/api/client";
+import { ShieldApiError } from "@/lib/api/errors";
 import { formatVnd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -49,12 +49,12 @@ export function TopUp({ variant = "default", triggerClassName, onNotice }: TopUp
     setError(null);
     publishNotice(null);
     try {
-      const result = await trustPayClient.topUpWallet(Number(new FormData(form).get("amount")));
+      const result = await shieldClient.topUpWallet(Number(new FormData(form).get("amount")));
       setOpen(false);
       publishNotice(`Đã nạp ${formatVnd(result.amountVnd)} vào ví.`);
       await refreshWallet();
     } catch (err) {
-      if (err instanceof TrustPayApiError && (err.isNetworkOrTimeout || err.status >= 500)) {
+      if (err instanceof ShieldApiError && (err.isNetworkOrTimeout || err.status >= 500)) {
         setOpen(false);
         publishNotice("Chưa xác minh được kết quả. Hãy kiểm tra giao dịch gần đây trước khi nạp lại.");
         await refreshWallet();

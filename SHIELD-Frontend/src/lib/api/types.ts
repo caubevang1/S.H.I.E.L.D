@@ -10,7 +10,13 @@ export type ConfirmationStatus =
   | "EXPIRED"
   | "CANCELLED";
 export type UiConfirmationState = ConfirmationStatus | "UNKNOWN";
-export type TurnOutcome = "DRAFT_READY" | "NEEDS_CLARIFICATION" | "ANSWERED" | "DECLINED";
+export type TurnOutcome =
+  | "DRAFT_READY"
+  | "NEEDS_CLARIFICATION"
+  | "ANSWERED"
+  | "DECLINED"
+  | "AUTOPAY_SETUP_READY"
+  | "EXECUTED_WITHIN_MANDATE";
 export type PolicyDecision = "ALLOW" | "BLOCK" | "REVIEW";
 
 export interface ResponseMeta {
@@ -47,7 +53,7 @@ export interface ContactOption {
   contactId: string;
   displayName: string;
   maskedAccount: string;
-  isTrustPayUser?: boolean;
+  isShieldUser?: boolean;
 }
 
 export interface UserProfile {
@@ -157,6 +163,48 @@ export interface ShieldTraceSummary {
   reasonCode: string;
   policyVersion: string;
   riskSignalCodes: string[];
+  autonomyTier?: "FIXED_PIPELINE" | "READ_LOOP" | "STANDING_MANDATE";
+  authorization?: "PIN_REQUIRED" | "STANDING_MANDATE" | "NONE";
+  agentSteps?: AgentStepTrace[];
+}
+
+/** Tiered Autonomy (30/11/2026): one step of the bounded read-only analysis loop. */
+export interface AgentStepTrace {
+  step: number;
+  action: string;
+  tools: string[];
+}
+
+export interface AutopayProposal {
+  merchantId: string;
+  merchantName: string;
+  billType: "ELECTRICITY";
+  maxAmountVnd: number;
+}
+
+export interface MandateExecution {
+  standingMandateId: string;
+  merchantName: string;
+  maxAmountVnd: number;
+  expiresAt: string;
+}
+
+export interface MandateCheck {
+  covered: false;
+  reasonCode: string;
+  maxAmountVnd?: number | null;
+}
+
+export interface StandingMandateView {
+  standingMandateId: string;
+  merchantId: string;
+  merchantName: string;
+  billType: "ELECTRICITY";
+  maxAmountVnd: number;
+  status: "ACTIVE" | "REVOKED" | "EXPIRED";
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
 }
 
 export interface PlanImpactDto {
@@ -181,6 +229,10 @@ export interface TurnResponseData {
   billComparison?: BillComparisonDto | null;
   riskSignals?: RiskSignalDto[];
   shieldTraceSummary?: ShieldTraceSummary | null;
+  transactionId?: string;
+  autopayProposal?: AutopayProposal;
+  mandateExecution?: MandateExecution;
+  mandateCheck?: MandateCheck;
 }
 
 export interface CartLine {
@@ -278,7 +330,9 @@ export interface SecurityEventItem {
     | "DRAFT_PREPARED"
     | "POLICY_EVALUATED"
     | "CONFIRMATION_FINALIZED"
-    | "LEDGER_COMMITTED";
+    | "LEDGER_COMMITTED"
+    | "STANDING_MANDATE_ISSUED"
+    | "STANDING_MANDATE_REVOKED";
   decision: PolicyDecision | null;
   reasonCode: string | null;
   confirmationStatus: ConfirmationStatus | null;

@@ -5,7 +5,14 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { BlockedShieldCard, PROTECTION_REASON_CODES } from "@/features/shield/blocked-shield-card";
 import { RiskFrictionBanner } from "@/features/shield/risk-friction-banner";
-import type { ContactOption, RiskSignalDto, ShieldTraceSummary } from "@/lib/api/types";
+import type {
+  AutopayProposal,
+  ContactOption,
+  MandateCheck,
+  MandateExecution,
+  RiskSignalDto,
+  ShieldTraceSummary,
+} from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
 export interface ChatMessage {
@@ -20,6 +27,10 @@ export interface ChatMessage {
   contactOptions?: ContactOption[];
   riskSignals?: RiskSignalDto[];
   shieldTraceSummary?: ShieldTraceSummary | null;
+  transactionId?: string;
+  autopayProposal?: AutopayProposal;
+  mandateExecution?: MandateExecution;
+  mandateCheck?: MandateCheck;
 }
 
 interface ConversationThreadProps {
@@ -52,7 +63,7 @@ export function ConversationThread({
   }, [latestId, pendingText, hasMessages]);
 
   return (
-    <div ref={threadRef} role="log" aria-label="Cuộc trò chuyện với TrustPay"
+    <div ref={threadRef} role="log" aria-label="Cuộc trò chuyện với S.H.I.E.L.D"
       className="min-w-0 space-y-3 py-4 md:max-h-[min(62dvh,680px)] md:overflow-y-auto md:overscroll-contain md:px-5">
       {!hasMessages ? (
         <div className="grid min-h-60 place-content-center justify-items-center gap-3 px-3 py-6 text-center">

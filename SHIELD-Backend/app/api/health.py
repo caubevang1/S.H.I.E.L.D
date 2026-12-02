@@ -2,7 +2,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import text
 
 from app.core.config import Settings
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 
 router = APIRouter()
 
@@ -21,7 +21,7 @@ async def readyz(request: Request) -> dict[str, object]:
     """Internal-only readiness probe verifying DB connectivity and Alembic revision."""
     settings: Settings = request.app.state.settings
     if not settings.enable_internal_readyz:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy tài nguyên.",
@@ -33,13 +33,13 @@ async def readyz(request: Request) -> dict[str, object]:
                 await session.execute(text("SELECT version_num FROM alembic_version"))
             ).scalar_one_or_none()
     except Exception:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=503,
             code="API_UNAVAILABLE",
             message="Cơ sở dữ liệu chưa sẵn sàng.",
         ) from None
     if revision != settings.expected_alembic_revision:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=503,
             code="API_UNAVAILABLE",
             message="Schema cơ sở dữ liệu chưa khớp phiên bản yêu cầu.",

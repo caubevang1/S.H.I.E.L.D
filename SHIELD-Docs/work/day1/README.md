@@ -4,7 +4,7 @@
 
 **M0 đạt 6/6 tiêu chí PoC local theo SOW §16.3. Go sang M1 — Foundations ngày 25/11/2026 (UTC+7).** [Biên bản M0-08](M0-08.md)
 
-[Hướng dẫn nhật ký công việc](../README.md) · [Danh mục TrustPay Docs](../../README.md)
+[Hướng dẫn nhật ký công việc](../README.md) · [Danh mục S.H.I.E.L.D Docs](../../README.md)
 
 ## Đã ghi nhận trong tài liệu
 

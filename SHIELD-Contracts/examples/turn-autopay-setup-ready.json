@@ -1,0 +1,21 @@
+{
+  "data": {
+    "conversationId": "33333333-3333-4333-8333-333333333333",
+    "responseId": "44444444-4444-4444-8444-444444444444",
+    "correlationId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "outcome": "AUTOPAY_SETUP_READY",
+    "answer": "Mình đã chuẩn bị đề xuất ủy quyền tự trả hóa đơn điện. Chưa có quyền nào được cấp.",
+    "draftId": null,
+    "reasonCode": null,
+    "contactOptions": [],
+    "autopayProposal": {
+      "merchantId": "77777777-7777-4777-8777-777777777777",
+      "merchantName": "Điện lực Demo (EVN Mẫu)",
+      "billType": "ELECTRICITY",
+      "maxAmountVnd": 1000000
+    }
+  },
+  "meta": {
+    "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+  }
+}

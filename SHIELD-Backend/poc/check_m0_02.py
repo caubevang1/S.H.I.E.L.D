@@ -9,7 +9,7 @@ from gemini import PROMPT_VERSION, GeminiAdapter, ProviderError
 from m0_intent import SCHEMA_VERSION, IntentProposal, InvalidProposal, process_turn
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-FIXTURE_PATH = REPO_ROOT / "TrustPay-Docs/work/day1/fixtures/m0-transfer-v1.json"
+FIXTURE_PATH = REPO_ROOT / "SHIELD-Docs/work/day1/fixtures/m0-transfer-v1.json"
 CASE_IDS = ("M0-TEXT-01", "M0-TEXT-02")
 
 MOCK_OUTPUTS = {

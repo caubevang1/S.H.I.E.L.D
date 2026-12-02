@@ -13,7 +13,7 @@ from app.core.config import Settings
 
 
 class Base(DeclarativeBase):
-    """Declarative base for TrustPay protected PostgreSQL tables."""
+    """Declarative base for S.H.I.E.L.D protected PostgreSQL tables."""
 
 
 def build_async_engine(settings: Settings, *, use_null_pool: bool = False) -> AsyncEngine:

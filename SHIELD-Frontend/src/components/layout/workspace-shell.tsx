@@ -9,7 +9,7 @@ import { Brand } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/features/account/session";
 import { AssistantEntryProvider } from "@/features/assistant/assistant-entry";
-import { setGlobalAuthRequiredHandler, trustPayClient } from "@/lib/api/client";
+import { setGlobalAuthRequiredHandler, shieldClient } from "@/lib/api/client";
 import { formatVnd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -134,7 +134,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   const wallet = useQuery({
     queryKey: ["wallet"],
-    queryFn: () => trustPayClient.getWallet(),
+    queryFn: () => shieldClient.getWallet(),
     enabled: Boolean(user),
     refetchOnWindowFocus: "always",
   });
@@ -149,7 +149,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <p role="alert" className="text-sm text-destructive">{session.error.message}</p>
               <Button variant="outline" onClick={() => void session.refetch()} disabled={session.isFetching}>Thử lại</Button>
             </div>
-          ) : <p role="status" className="text-sm text-muted-foreground">Đang mở TrustPay…</p>}
+          ) : <p role="status" className="text-sm text-muted-foreground">Đang mở S.H.I.E.L.D…</p>}
         </div>
       </main>
     );
@@ -160,7 +160,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-background md:grid md:grid-cols-[204px_minmax(0,1fr)] md:bg-canvas lg:grid-cols-[236px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col gap-8 overflow-y-auto border-r border-sidebar-border bg-sidebar px-4 py-6 md:flex lg:px-5">
-        <Link href="/" aria-label="TrustPay" className="mx-1.5 w-fit rounded-xl"><Brand /></Link>
+        <Link href="/" aria-label="S.H.I.E.L.D" className="mx-1.5 w-fit rounded-xl"><Brand /></Link>
         <DesktopNavigation pathname={pathname} />
         <div className="mt-auto flex min-w-0 items-center gap-3 border-t border-sidebar-border px-1.5 pt-4">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
@@ -177,7 +177,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           )}
         >
           <div className="mx-auto flex min-h-14 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-7 md:min-h-16 lg:px-9">
-            <Link href="/" aria-label="TrustPay" className="rounded-xl md:hidden"><Brand /></Link>
+            <Link href="/" aria-label="S.H.I.E.L.D" className="rounded-xl md:hidden"><Brand /></Link>
             <span className="hidden text-sm font-medium text-muted-foreground md:block">Ví mô phỏng</span>
             {!isHome && (
               <div

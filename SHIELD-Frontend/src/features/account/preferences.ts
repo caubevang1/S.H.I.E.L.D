@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from "react";
 
 type Preference = "largeText" | "autoRead";
-const key = (preference: Preference) => `trustpay.preferences.v1.${preference}`;
-const changeEvent = "trustpay-preferences";
+const key = (preference: Preference) => `shield.preferences.v1.${preference}`;
+const changeEvent = "shield-preferences";
 const temporaryValues: Partial<Record<Preference, boolean>> = {};
 
 function subscribe(update: () => void) {

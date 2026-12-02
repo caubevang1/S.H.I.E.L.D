@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from pydantic import StringConstraints, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.core.schemas import StrictModel
 from app.core.strict_json import loads_strict_json
 from app.modules.identity.dependencies import get_db_session, require_session
@@ -42,14 +42,14 @@ async def read_contacts(
     query_value: str | None = None
     for key, val in query_items:
         if key != "q":
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số truy vấn không được phép.",
                 details=[SafeErrorDetail(field=key[:64], issue="UNKNOWN_QUERY_PARAM")],
             )
         if seen_q:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Không được lặp tham số q.",
@@ -58,7 +58,7 @@ async def read_contacts(
         seen_q = True
         trimmed = val.strip()
         if not (1 <= len(trimmed) <= 80):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Từ khóa tìm kiếm phải từ 1 đến 80 ký tự.",
@@ -78,7 +78,7 @@ async def read_contacts(
                     "contactId": str(item.contact_id),
                     "displayName": item.display_name,
                     "maskedAccount": item.masked_account,
-                    "isTrustPayUser": item.is_trustpay_user,
+                    "isShieldUser": item.is_shield_user,
                 }
                 for item in items
             ]
@@ -97,7 +97,7 @@ async def add_contact(
     try:
         dto = CreateContactRequestDto.model_validate(raw_payload)
     except ValidationError as exc:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Thông tin người nhận chưa hợp lệ.",
@@ -123,7 +123,7 @@ async def add_contact(
             "contactId": str(item.contact_id),
             "displayName": item.display_name,
             "maskedAccount": item.masked_account,
-            "isTrustPayUser": item.is_trustpay_user,
+            "isShieldUser": item.is_shield_user,
         },
         "meta": {"requestId": request.state.request_id},
     }

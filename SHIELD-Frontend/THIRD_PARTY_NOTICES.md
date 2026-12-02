@@ -1,4 +1,4 @@
-# Third-Party Notices — TrustPay-Frontend
+# Third-Party Notices — SHIELD-Frontend
 
 ## Upstream Base Template
 

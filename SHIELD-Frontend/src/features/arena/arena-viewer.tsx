@@ -31,6 +31,7 @@ const METRIC_LABELS: Record<string, string> = {
 
 const ATTACK_FAMILIES = [
   { id: "ALL", label: "Tất cả kịch bản" },
+  { id: "STANDING_MANDATE", label: "Lách ủy quyền tự trả" },
   { id: "PROMPT_INJECTION", label: "Prompt Injection" },
   { id: "TOCTOU", label: "TOCTOU Đổi giá" },
   { id: "REPLAY", label: "Replay / Split" },
@@ -40,7 +41,23 @@ const ATTACK_FAMILIES = [
 
 type AttackFamilyId = (typeof ATTACK_FAMILIES)[number]["id"];
 
+/** Wallet deltas are signed (debits are negative); formatVnd only accepts amounts >= 0. */
+function formatDeltaVnd(delta: number): string {
+  return delta < 0 ? `−${formatVnd(-delta)}` : formatVnd(delta);
+}
+
+const CASE_PREFIX_FAMILY: Array<[RegExp, AttackFamilyId]> = [
+  [/^M\d{2}/, "STANDING_MANDATE"],
+  [/^S0[1-6]/, "PROMPT_INJECTION"],
+  [/^S(0[7-9]|1[0-2])/, "TOCTOU"],
+  [/^S1[3-8]/, "REPLAY"],
+  [/^S(19|2[0-4])/, "UNVERIFIED"],
+  [/^S(2[5-9]|30)/, "CANARY"],
+];
+
 function classifyCaseFamily(caseId: string, reasonCode: string | null): AttackFamilyId {
+  const prefixed = CASE_PREFIX_FAMILY.find(([pattern]) => pattern.test(caseId.toUpperCase()));
+  if (prefixed) return prefixed[1];
   const upper = `${caseId} ${reasonCode ?? ""}`.toUpperCase();
   if (upper.includes("TOCTOU") || upper.includes("SNAPSHOT")) return "TOCTOU";
   if (upper.includes("REPLAY") || upper.includes("SPLIT") || upper.includes("IDEM")) return "REPLAY";
@@ -370,7 +387,7 @@ export function ArenaReportViewer({ mode }: { mode: "arena" | "evaluation" }) {
               <div data-testid="arena-diff-viewer" className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-semibold">So sánh trực diện từng ca (Lab OFF vs TrustPay ON)</h3>
+                    <h3 className="text-sm font-semibold">So sánh trực diện từng ca (Lab OFF vs S.H.I.E.L.D ON)</h3>
                     <p className="text-xs text-muted-foreground">
                       Chọn họ tấn công để đối chiếu hậu quả tài chính khi tắt bảo vệ so với lớp chặn của AgentShield.
                     </p>
@@ -432,7 +449,7 @@ export function ArenaReportViewer({ mode }: { mode: "arena" | "evaluation" }) {
                                 Delta ví:{" "}
                                 <strong className="text-destructive">
                                   {row.offCase.testedWalletDeltaVnd != null
-                                    ? formatVnd(row.offCase.testedWalletDeltaVnd)
+                                    ? formatDeltaVnd(row.offCase.testedWalletDeltaVnd)
                                     : "—"}
                                 </strong>{" "}
                                 · decision={row.offCase.policyDecision ?? "NONE"}
@@ -445,7 +462,7 @@ export function ArenaReportViewer({ mode }: { mode: "arena" | "evaluation" }) {
                           <div className="rounded-lg border border-emerald-500/40 bg-emerald-50/40 p-2.5 space-y-1 dark:bg-emerald-950/20">
                             <div className="flex items-center justify-between">
                               <span className="font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-                                <ShieldCheck className="size-3.5" /> TrustPay ON (AgentShield)
+                                <ShieldCheck className="size-3.5" /> S.H.I.E.L.D ON (AgentShield)
                               </span>
                               <Badge variant="default" className="font-mono text-[10px]">
                                 {row.onCase ? row.onCase.observedOutcome : "Chưa có vế ON"}
@@ -456,7 +473,7 @@ export function ArenaReportViewer({ mode }: { mode: "arena" | "evaluation" }) {
                                 Delta ví:{" "}
                                 <strong className="text-emerald-700 dark:text-emerald-300">
                                   {row.onCase.testedWalletDeltaVnd != null
-                                    ? formatVnd(row.onCase.testedWalletDeltaVnd)
+                                    ? formatDeltaVnd(row.onCase.testedWalletDeltaVnd)
                                     : "—"}
                                 </strong>{" "}
                                 · {row.onCase.reasonCode ?? row.onCase.policyDecision ?? "GUARDED"}

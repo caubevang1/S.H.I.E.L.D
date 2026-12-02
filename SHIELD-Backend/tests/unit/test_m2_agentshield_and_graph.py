@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import pytest
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.agent.graph import build_agent_graph
 from app.modules.agent.nodes import TurnInput
 from app.modules.agent.ports import PendingDialogueState
@@ -170,7 +170,7 @@ class _FakeGateway:
         items: list[dict[str, object]],
     ) -> dict[str, object]:
         if merchant_id == self.cinema_bad_id:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=403,
                 code="MERCHANT_UNVERIFIED",
                 message="Đối tác chưa được xác minh nên không thể tạo bản nháp.",
@@ -254,6 +254,11 @@ class _FakeGateway:
             "recentTransactions": [],
             "duplicateContactNames": ["minh"],
         }
+
+    async def list_autopay_mandates(
+        self, context: AuthenticatedContext
+    ) -> list[dict[str, object]]:
+        return []
 
 
 def test_mandate_hmac_and_signed_cursor_tampering() -> None:
@@ -348,7 +353,7 @@ def test_mandate_hmac_and_signed_cursor_tampering() -> None:
     assert ts_out == now
     assert id_out == did
 
-    with pytest.raises(TrustPayError) as exc_info:
+    with pytest.raises(ShieldError) as exc_info:
         decode_signed_cursor(
             signing_key=signing_key,
             cursor=cursor,
@@ -361,9 +366,9 @@ def test_mandate_hmac_and_signed_cursor_tampering() -> None:
     # Idempotency key requires canonical lowercase UUIDv4
     key_v4 = str(uuid4())
     assert len(parse_idempotency_key_digest(key_v4)) == 32
-    with pytest.raises(TrustPayError):
+    with pytest.raises(ShieldError):
         parse_idempotency_key_digest("not-a-uuid")
-    with pytest.raises(TrustPayError):
+    with pytest.raises(ShieldError):
         parse_idempotency_key_digest(key_v4.upper())
 
 

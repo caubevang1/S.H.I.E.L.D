@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import psycopg
@@ -19,7 +20,7 @@ from sqlalchemy import URL, create_engine, text
 from sqlalchemy.pool import NullPool
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-REVISION = "0005_daily_assistant_usage"
+REVISION = "0006_standing_mandates"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +86,7 @@ def disposable_pg16_database() -> Iterator[PgTestEnv]:
     }
     clean_env["LANG"] = "C"
 
-    with tempfile.TemporaryDirectory(prefix="trustpay-m1-", dir="/tmp") as socket_dir:
+    with tempfile.TemporaryDirectory(prefix="shield-m1-", dir="/tmp") as socket_dir:
         data_dir = Path(socket_dir) / "data"
         marker = uuid4().hex
         subprocess.run(
@@ -96,7 +97,7 @@ def disposable_pg16_database() -> Iterator[PgTestEnv]:
                 "-A",
                 "trust",
                 "-U",
-                "trustpay_bootstrap",
+                "shield_bootstrap",
                 "--no-locale",
                 "--encoding=UTF8",
             ],
@@ -115,7 +116,7 @@ def disposable_pg16_database() -> Iterator[PgTestEnv]:
             "-c",
             "unix_socket_permissions=0700",
             "-c",
-            f"trustpay.m1_run={marker}",
+            f"shield.m1_run={marker}",
             "-c",
             "log_min_error_statement=panic",
             "-c",
@@ -129,30 +130,30 @@ def disposable_pg16_database() -> Iterator[PgTestEnv]:
             stdout=subprocess.DEVNULL,
         )
         try:
-            db_name = "trustpay_m1_test"
+            db_name = "shield_m1_test"
             with psycopg.connect(
                 host=socket_dir,
                 port=5432,
                 dbname="postgres",
-                user="trustpay_bootstrap",
+                user="shield_bootstrap",
                 connect_timeout=5,
                 autocommit=True,
             ) as conn:
-                conn.execute("CREATE ROLE trustpay_migrator LOGIN")
-                conn.execute("CREATE ROLE trustpay_runtime LOGIN")
-                conn.execute(f"CREATE DATABASE {db_name} OWNER trustpay_migrator")
+                conn.execute("CREATE ROLE shield_migrator LOGIN")
+                conn.execute("CREATE ROLE shield_runtime LOGIN")
+                conn.execute(f"CREATE DATABASE {db_name} OWNER shield_migrator")
                 conn.execute(f"REVOKE ALL ON DATABASE {db_name} FROM PUBLIC")
-                conn.execute(f"GRANT CONNECT ON DATABASE {db_name} TO trustpay_runtime")
+                conn.execute(f"GRANT CONNECT ON DATABASE {db_name} TO shield_runtime")
 
             migrator_url = URL.create(
                 "postgresql+psycopg",
-                username="trustpay_migrator",
+                username="shield_migrator",
                 database=db_name,
                 query={"host": socket_dir, "port": "5432"},
             ).render_as_string(hide_password=False)
             runtime_url = URL.create(
                 "postgresql+psycopg",
-                username="trustpay_runtime",
+                username="shield_runtime",
                 database=db_name,
                 query={"host": socket_dir, "port": "5432"},
             ).render_as_string(hide_password=False)
@@ -171,3 +172,25 @@ def disposable_pg16_database() -> Iterator[PgTestEnv]:
                     check=True,
                     stdout=subprocess.DEVNULL,
                 )
+
+
+def session_row_for_client(migrator_engine: Any, client: Any) -> tuple[Any, ...]:
+    """Return (id, subject_id, demo_pin_hash) of the demo session behind ``client``'s cookie.
+
+    Integration tests share one database in CI (TEST_DATABASE_URL), so a test must never pick
+    "any" session (``LIMIT 1``) — it must resolve its own session from the cookie it holds.
+    """
+    import hashlib
+
+    raw_token = client.cookies.get("__Host-shield_sid")
+    assert raw_token, "client has no S.H.I.E.L.D session cookie"
+    digest = hashlib.sha256(raw_token.encode("utf-8")).digest()
+    with migrator_engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT id, subject_id, demo_pin_hash FROM demo_sessions "
+                "WHERE token_digest = :d"
+            ),
+            {"d": digest},
+        ).one()
+    return tuple(row)

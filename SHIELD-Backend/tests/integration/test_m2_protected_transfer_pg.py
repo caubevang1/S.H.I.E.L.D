@@ -17,7 +17,7 @@ ORIGIN = "https://localhost"
 
 
 def _csrf_headers() -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-TrustPay-Request": "web"}
+    return {"Origin": ORIGIN, "X-Shield-Request": "web"}
 
 
 async def test_m2_01_runtime_role_immutability_and_db05_trigger() -> None:
@@ -223,7 +223,7 @@ async def test_vt02_and_vt03_protected_transfer_vertical_slice_pg16() -> None:
             cookie_secure=True,
             expose_openapi=False,
             enable_internal_readyz=True,
-            expected_alembic_revision="0005_daily_assistant_usage",
+            expected_alembic_revision="0006_standing_mandates",
             public_confirm_enabled=True,
             seed_profile="STANDARD_10M",
             mandate_hmac_key="integration-test-mandate-hmac-key-32bytes!",

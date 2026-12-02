@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: TrustPay demo foundation in ap-southeast-1. Web ingress is disabled by default.
+Description: S.H.I.E.L.D demo foundation in ap-southeast-1. Web ingress is disabled by default.
 
 Parameters:
   UbuntuAmiId:
@@ -70,7 +70,7 @@ Resources:
   DemoSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: TrustPay demo host, SSM management and optional Caddy ingress
+      GroupDescription: S.H.I.E.L.D demo host, SSM management and optional Caddy ingress
       VpcId: !Ref Vpc
       SecurityGroupEgress:
         - Description: HTTPS for AWS, registry, package repositories and providers
@@ -205,7 +205,7 @@ Resources:
             DeleteOnTermination: true
       Tags:
         - Key: Name
-          Value: trustpay-demo
+          Value: shield-demo
 
   DemoAddress:
     Type: AWS::EC2::EIP
@@ -233,7 +233,7 @@ Resources:
       Size: !Ref DataVolumeGiB
       Tags:
         - Key: Name
-          Value: trustpay-demo-data
+          Value: shield-demo-data
 
   DemoDataAttachment:
     Type: AWS::EC2::VolumeAttachment

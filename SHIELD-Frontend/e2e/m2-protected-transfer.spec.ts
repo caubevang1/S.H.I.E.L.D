@@ -21,7 +21,7 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
     expect(oldWallet.data.balanceVnd).toBe(10_000_000);
 
     const cookiesBefore = await context.cookies();
-    const oldSessionCookie = cookiesBefore.find((c) => c.name === "__Host-trustpay_sid");
+    const oldSessionCookie = cookiesBefore.find((c) => c.name === "__Host-shield_sid");
     expect(oldSessionCookie?.value).toBeTruthy();
 
     await resetDemoSession(page);
@@ -37,7 +37,7 @@ test.describe("M2 Protected Transfer E2E (Live API + Mock Provider)", () => {
     // Old revoked cookie must fail with 401 AUTH_REQUIRED
     const staleRes = await request.get("/api/v1/wallet", {
       headers: {
-        Cookie: `__Host-trustpay_sid=${oldSessionCookie!.value}`,
+        Cookie: `__Host-shield_sid=${oldSessionCookie!.value}`,
       },
     });
     expect(staleRes.status()).toBe(401);

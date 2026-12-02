@@ -16,9 +16,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TrustPay — Ví và Trợ lý AI",
+  title: "S.H.I.E.L.D — Ví và Trợ lý AI",
   description:
-    "Trợ lý tiếng Việt giúp quản lý chi tiêu và thực hiện giao dịch trong ví mô phỏng.",
+    "S.H.I.E.L.D (Secure Human-In-the-loop Execution Layer for Digital payments): trợ lý tiếng Việt giúp quản lý chi tiêu và thực hiện giao dịch trong ví mô phỏng.",
 };
 
 export const viewport: Viewport = {

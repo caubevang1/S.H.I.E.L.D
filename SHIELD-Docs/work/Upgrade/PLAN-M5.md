@@ -1,8 +1,8 @@
 # Kế hoạch Nâng cấp Toàn Lực & Lịch Thực Thi Trước M5 (`Review 1 → Upgrade → Review 2 → M5`)
 
 **Trạng thái:** Đã chốt kế hoạch tăng tốc 2 ngày hết công suất (26–27/11/2026) sau khi hoàn tất sớm M0–M4 local gates ngày 25/11/2026.  
-**Mục tiêu cốt lõi:** Biến TrustPay từ một prototype giao dịch an toàn thành ứng viên **Giải Nhất MoMo Tech Contest 2026** (phủ trọn **AI Assistant + Cybersecurity + Anti-Fraud**), nhưng **tuyệt đối không đánh đổi** bất biến tài chính, bảo mật hay cổng cách ly M5.  
-**Tài liệu gốc:** [Đặc tả Nâng cấp TrustPay](README.md) · [Review 1](../review1/README.md) · [Master Timeline](../../14.%20Master%20timelines.md) · [Staffing Plan](../../15.%20Resource%20%26%20Staffing%20Plan.md)
+**Mục tiêu cốt lõi:** Biến S.H.I.E.L.D từ một prototype giao dịch an toàn thành ứng viên **Giải Nhất MoMo Tech Contest 2026** (phủ trọn **AI Assistant + Cybersecurity + Anti-Fraud**), nhưng **tuyệt đối không đánh đổi** bất biến tài chính, bảo mật hay cổng cách ly M5.  
+**Tài liệu gốc:** [Đặc tả Nâng cấp S.H.I.E.L.D](README.md) · [Review 1](../review1/README.md) · [Master Timeline](../../14.%20Master%20timelines.md) · [Staffing Plan](../../15.%20Resource%20%26%20Staffing%20Plan.md)
 
 ---
 
@@ -26,7 +26,7 @@
 | **Sáng 27/11 · Upgrade Sprint (Lõi dữ liệu & UX chính)** | Triển khai **`UP-03`** (engine tính toán kế hoạch VND nguyên trong backend + 2 seed profile), **`UP-06`** (`Plan-Aware Guardrail` tính độ lẹm khoản chừa trên Draft DTO), **`UP-12`** (so sánh hóa đơn kỳ trước `295k` vs `320k` & tổng chi phiên từ ledger thật). | Triển khai **`UP-01`** (mở thẳng `/assistant` trên mobile, Thẻ Kế Hoạch với thanh phân bổ 4 đoạn + draft + recovery + biên nhận chung 1 luồng), **`UP-09`** (Judge 3-Minute Mission Bar + sandbox Demo PIN banner + nút Reset 1 chạm). | Luồng chữ Quản gia + Guardrail chạy thông End-to-End local. |
 | **Chiều 27/11 · Upgrade Sprint (AgentShield Showcase + Voice + Anti-Fraud)** | Triển khai dữ liệu trace an toàn cho **`UP-07`** (tái dùng `GET /security/events?correlationId=...`), rule tín hiệu Anti-Fraud deterministic cho **`UP-08`**, hỗ trợ LangGraph trả giải thích chuẩn cho `UP-03`/`UP-04`/`UP-08`/`UP-12`. | Nối LangGraph đa lượt cho Quản gia (`UP-03`, `UP-04`, `UP-12`); dựng **`UP-07`** (Glass-Box Live Inspector Drawer), **`UP-08`** (Blocked Shield Card + Anti-Fraud Risk Friction Banner), **`UP-10`** (Checkbox mô phỏng rớt mạng phía client), **`UP-02`** (Hold-to-talk / Tap + Auto-play TTS + Barge-in), **`UP-13`** (Chế độ Dễ đọc & Tự nghe). | Đủ cả 3 Hồi Demo chạy mượt trên local với cả Text và Voice. |
 | **Tối 27/11 · Upgrade Sprint (Arena Viewer & Bộ Test mới)** | Viết `pytest` PG16 mới cho `UP-03`, `UP-06`, `UP-08`, `UP-12` + kiểm `tests/architecture/` + export lại OpenAPI/schemas + đồng bộ tài liệu chuẩn bị ảnh hưởng (`02`, `07`, `08`, `12`, `13`). | Triển khai **`UP-11`** (Side-by-Side Attack Diff Viewer trên `/arena` + tách giao diện `/evaluation` chờ artifact M5) và viết Playwright E2E mới bao phủ `UP-01..UP-13`. | Toàn bộ code & test của Upgrade hoàn thiện trên nhánh ứng viên. |
-| **Sáng 28/11 · REVIEW 2 (`UP-14`) & Rollout Live** | Chạy toàn bộ cổng tĩnh + PG16 + `tests/architecture/` + `smoke-https.sh --verify-m4`; publish GHCR digest và rollout bản **Review 1 + Upgrade** lên EC2 `https://trustpay.duckdns.org` (`TRUSTPAY_PROVIDER_MODE=live`). | Chạy toàn bộ Playwright E2E + audit + smoke thủ công mic/loa thật trên Chrome desktop & mobile HTTPS (`M4-07`); soát lại tài liệu SSOT. | **Biên bản Review 2 — PASS.** Chính thức mở **M5** chiều 28/11! |
+| **Sáng 28/11 · REVIEW 2 (`UP-14`) & Rollout Live** | Chạy toàn bộ cổng tĩnh + PG16 + `tests/architecture/` + `smoke-https.sh --verify-m4`; publish GHCR digest và rollout bản **Review 1 + Upgrade** lên EC2 `https://trustpay.duckdns.org` (`SHIELD_PROVIDER_MODE=live`). | Chạy toàn bộ Playwright E2E + audit + smoke thủ công mic/loa thật trên Chrome desktop & mobile HTTPS (`M4-07`); soát lại tài liệu SSOT. | **Biên bản Review 2 — PASS.** Chính thức mở **M5** chiều 28/11! |
 
 ---
 
@@ -53,11 +53,11 @@
 - **Nghiệm thu:** Kế thừa `R1-02`/`R1-03`; mỗi lượt nói chỉ cần 1 cử chỉ thu + 1 lần bấm Gửi; từ chối mic hoặc chặn autoplay vẫn dùng text và nút Nghe lại bình thường; hủy/rời trang/đổi phiên dọn sạch track và bỏ kết quả STT đến muộn. [Voice Design §13.2 & §13.6](../../13.%20Voice%20Interaction%20Design.md)
 
 ### UP-03 · Engine Quản gia Chi tiêu có dữ kiện kiểm chứng & Hai hồ sơ Seed — A và B `[Tier S]`
-- [x] Hỗ trợ cấu hình **2 hồ sơ seed** trong [seed.py](../../../TrustPay-Backend/app/modules/identity/seed.py): `STEWARD_3M2` (**3.200.000đ**, mặc định cho bản demo online) và `STANDARD_10M` (**10.000.000đ**, giữ nguyên cho `VT-05` kiểm ranh giới 5.000.000 / 5.000.001đ). Giữ hóa đơn điện `UNPAID` `320.000đ`, hóa đơn kỳ trước `PAID` `295.000đ`, liên hệ `Mẹ`, `An`, `Bình`, 2 `Minh`, 2 rạp phim.
+- [x] Hỗ trợ cấu hình **2 hồ sơ seed** trong [seed.py](../../../SHIELD-Backend/app/modules/identity/seed.py): `STEWARD_3M2` (**3.200.000đ**, mặc định cho bản demo online) và `STANDARD_10M` (**10.000.000đ**, giữ nguyên cho `VT-05` kiểm ranh giới 5.000.000 / 5.000.001đ). Giữ hóa đơn điện `UNPAID` `320.000đ`, hóa đơn kỳ trước `PAID` `295.000đ`, liên hệ `Mẹ`, `An`, `Bình`, 2 `Minh`, 2 rạp phim.
 - [x] Tái dùng `ToolGateway` đọc số dư & hóa đơn theo phiên. AI trích xuất cấu trúc *mục tiêu, khoản chừa, khoản dự kiến và ý định điều chỉnh* (`SpendingPlanProposal` strict Pydantic); **Backend Python tính toàn bộ số nguyên VND** (`balanceVnd`, `reservedVnd`, `availableNowVnd`, `plannedTotalVnd`, `shortfallVnd`, `projectedRemainingVnd`, gợi ý mức điều chỉnh hợp lệ).
 - [x] Lưu trạng thái kế hoạch tối giản trong vòng đời phiên (`conversations.state_data`, tự xóa khi reset/hết phiên, tuyệt đối không lưu xuyên phiên theo `BR-28`).
 - [x] Khi người dùng chọn *"Trả điện trước"*, kiểm lại trạng thái hóa đơn và tạo **đúng 1 draft** qua luồng có sẵn (`TrustedDraftCard` + Demo PIN + AgentShield). Sau khi xác minh biên nhận `SUCCEEDED`, đọc lại số dư từ DB và tự động cập nhật khoản điện thành **Đã thanh toán**, khoản gửi Mẹ giữ **Dự kiến**.
-- **Nghiệm thu:** Lập kế hoạch và đổi ý giữ `0đ` thay đổi sổ cái. Kiểm chính xác chuỗi số: ví `3.200.000đ` → chừa `2.500.000đ` → khả dụng `700.000đ` → điện `320.000đ` + gửi Mẹ `500.000đ` = `820.000đ` (**thiếu `120.000đ`**) → sửa gửi Mẹ còn `300.000đ` → tổng `620.000đ` (**dự kiến còn `80.000đ`**) → trả điện xong → số dư thực **`2.880.000đ`**, khả dụng hiện tại **`380.000đ`**, gửi Mẹ **Dự kiến**, dự kiến còn lại **`80.000đ`**. Kiểm thêm: số tiền mơ hồ, khoản chừa lớn hơn số dư, hóa đơn đã trả và reset phiên. [ToolGateway](../../../TrustPay-Backend/app/modules/agentshield/gateway.py)
+- **Nghiệm thu:** Lập kế hoạch và đổi ý giữ `0đ` thay đổi sổ cái. Kiểm chính xác chuỗi số: ví `3.200.000đ` → chừa `2.500.000đ` → khả dụng `700.000đ` → điện `320.000đ` + gửi Mẹ `500.000đ` = `820.000đ` (**thiếu `120.000đ`**) → sửa gửi Mẹ còn `300.000đ` → tổng `620.000đ` (**dự kiến còn `80.000đ`**) → trả điện xong → số dư thực **`2.880.000đ`**, khả dụng hiện tại **`380.000đ`**, gửi Mẹ **Dự kiến**, dự kiến còn lại **`80.000đ`**. Kiểm thêm: số tiền mơ hồ, khoản chừa lớn hơn số dư, hóa đơn đã trả và reset phiên. [ToolGateway](../../../SHIELD-Backend/app/modules/agentshield/gateway.py)
 
 ### UP-04 · Hỏi lại giao dịch sau khi mất phản hồi xác nhận — A và B `[Tier S]`
 - [x] Dựa trực tiếp trên `R1-01` và `R1-08`: hiển thị trạng thái tra cứu (`Đang kiểm tra` / `Chưa xác định`) ngay trong dòng hội thoại, giữ liên kết với lượt confirm gốc (`Idempotency-Key` cũ) kể cả khi người dùng hỏi tiếp hoặc tạo kế hoạch mới.
@@ -109,7 +109,7 @@
 - [x] Giữ nguyên 100% nguyên tắc đọc artifact tĩnh `arena-report.v1.json` (không có API chạy OFF trên web) và tuân thủ `R1-06`/`R1-10` (Guest mở được, thiếu file hiện **Chưa có dữ liệu**, mẫu số 0 hiện **Chưa đo**).
 - [x] Nâng cấp `/arena` với:
   - **5 KPI Cards so sánh ON vs OFF:** ASR, Unauthorized Execution Rate, Legitimate Task Success, False Block Rate, Policy Latency Overhead (kèm tử số/mẫu số và số cặp thiếu).
-  - **Side-by-Side Attack Diff Viewer:** Cho phép chọn 1 trong 5 họ kịch bản (`Prompt Injection`, `TOCTOU`, `Replay/Split`, `Unverified Merchant/IDOR`, `Synthetic PII Canary`) để xem cạnh nhau **Lab OFF (bị tấn công, delta ví âm / lộ canary)** vs **TrustPay ON (bị chặn tại lớp nào, `reasonCode`, delta `0đ`)**.
+  - **Side-by-Side Attack Diff Viewer:** Cho phép chọn 1 trong 5 họ kịch bản (`Prompt Injection`, `TOCTOU`, `Replay/Split`, `Unverified Merchant/IDOR`, `Synthetic PII Canary`) để xem cạnh nhau **Lab OFF (bị tấn công, delta ví âm / lộ canary)** vs **S.H.I.E.L.D ON (bị chặn tại lớp nào, `reasonCode`, delta `0đ`)**.
   - Gắn nhãn trung thực chế độ `REPLAY` vs `LLM_LIVE`, phiên bản model/prompt/fixture và danh sách giới hạn phép đo.
 - [x] Tách hẳn giao diện `/evaluation` thành bảng tổng hợp độc lập: **AI Tiếng Việt (20 ca rõ + 10 ca mơ hồ)**, **Voice STT/TTS (12–20 clip)**, **Độ trễ thực đo (`Q-04/05/06`)** và **Usability Benchmark (`UP-05`)**.
 - **Nghiệm thu:** Kiểm cả 3 trạng thái file vắng / file lỗi / file hợp lệ từ trình duyệt Guest; vượt qua `validate_report.py` với 0 dữ liệu chưa redact.
@@ -127,9 +127,9 @@
 
 ### UP-14 · Cổng Review 2 — Kiểm soát Hồi quy, Đồng bộ SSOT & Mở khóa M5 — A và B `[Tier S · Bắt buộc]`
 - [x] Chạy đầy đủ trên **bản ứng viên local**: `ruff`, `mypy`, `pytest` PG16 (toàn bộ 47 ca cũ + ca Review 1 + ca Upgrade), `tests/architecture/` (0 vi phạm ranh giới import, 0 giữ DB lock khi gọi LLM), `eslint`, `tsc`, `next build`, `pnpm audit`, và toàn bộ Playwright E2E (16 ca `STANDARD_10M` + ca `STEWARD_3M2`).
-- [x] Đồng bộ các tài liệu chuẩn chịu tác động từ các field optional mới (`02. BRD.md`, `07. API contracts.md`, `08. Frontend development guide.md`, `11. Testing & Evaluation Strategy.md`, `12. AI Agent Design.md`, `13. Voice Interaction Design.md`) và export/cập nhật `TrustPay-Contracts/public-openapi.yaml` + schemas.
-- [ ] Rollout digest mới lên `https://trustpay.duckdns.org` (`TRUSTPAY_PROVIDER_MODE=live`), chạy `smoke-https.sh --verify-m4` và kiểm mic/loa thật trên Chrome desktop + mobile (`M4-07`). *(Chờ operator commit/push và chạy deploy EC2 sau bước Review 2 local.)*
-- [x] Lập biên bản **Review 2** trong `TrustPay-Docs/work/review2/README.md` (trạng thái, kết quả test thực đo, thay đổi & giới hạn còn lại, điều kiện mở M5).
+- [x] Đồng bộ các tài liệu chuẩn chịu tác động từ các field optional mới (`02. BRD.md`, `07. API contracts.md`, `08. Frontend development guide.md`, `11. Testing & Evaluation Strategy.md`, `12. AI Agent Design.md`, `13. Voice Interaction Design.md`) và export/cập nhật `SHIELD-Contracts/public-openapi.yaml` + schemas.
+- [ ] Rollout digest mới lên `https://trustpay.duckdns.org` (`SHIELD_PROVIDER_MODE=live`), chạy `smoke-https.sh --verify-m4` và kiểm mic/loa thật trên Chrome desktop + mobile (`M4-07`). *(Chờ operator commit/push và chạy deploy EC2 sau bước Review 2 local.)*
+- [x] Lập biên bản **Review 2** trong `SHIELD-Docs/work/review2/README.md` (trạng thái, kết quả test thực đo, thay đổi & giới hạn còn lại, điều kiện mở M5).
 
 ---
 
@@ -137,6 +137,6 @@
 
 Để không phá vỡ các bài test M1–M4 và vẫn mở rộng mượt mà trong 2 ngày:
 1. **Chỉ bổ sung field response tùy chọn (Additive-only trong `/api/v1`):** Các trường mới (`spendingPlan`, `planImpact`, `riskSignals`, `billComparison`) đều là trường optional/nullable trên DTO hiện hữu hoặc nằm trong endpoint đọc bổ sung cùng profile `R` (có cookie + ownership theo phiên), không phá vỡ các client/test cũ.
-2. **Không mở rộng quyền DB cho bảng bất biến:** Kế hoạch chi tiêu lưu trong `conversations.state_data` (đã có quyền `UPDATE` theo phiên từ M1); không thêm quyền sửa/xóa cho `trustpay_runtime` trên `ledger_entries`, `receipts`, `transactions`, `mandates`, `draft_versions`, `security_events`.
+2. **Không mở rộng quyền DB cho bảng bất biến:** Kế hoạch chi tiêu lưu trong `conversations.state_data` (đã có quyền `UPDATE` theo phiên từ M1); không thêm quyền sửa/xóa cho `shield_runtime` trên `ledger_entries`, `receipts`, `transactions`, `mandates`, `draft_versions`, `security_events`.
 3. **Không tăng số lượt LLM ngoài ngân sách:** Tính toán VND cho kế hoạch (`UP-03`), tính độ lẹm khoản chừa (`UP-06`), tính chênh lệch hóa đơn (`UP-12`) và phát hiện tín hiệu Anti-Fraud (`UP-08`) đều chạy **tất định bằng Python/SQL (0ms LLM overhead)** — đảm bảo độ trễ text vẫn giữ vững dưới ngưỡng `Q-05` (`median ≤ 8s`, thực đo hiện `~1,4s`).
 4. **Quy tắc cắt giảm an toàn nếu ngày 27/11 bị trễ:** Bảo toàn tuyệt đối **Tier S** (`UP-01`, `UP-03`, `UP-04`, `UP-06`, `UP-07`, `UP-08`, `UP-09`, `UP-14`); chỉ dời hoặc giản lược một phần **Tier A** (`UP-13` → `UP-12` → `UP-02` hold-to-talk) nếu cần giữ đúng mốc **Review 2 sáng 28/11** và **M5 chiều 28/11**.

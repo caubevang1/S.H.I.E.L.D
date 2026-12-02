@@ -6,7 +6,7 @@ Vai trò theo mục 15. **A** phụ trách backend, bảo mật và triển khai
 
 ## Quyết định vận hành & giới hạn ghi nhận tại Review 1
 
-- **Quyết định `R1-12` (`ec2-rollout.sh`):** Chốt giữ và nâng cấp [ec2-rollout.sh](../../../TrustPay-Infrastructure/scripts/ec2-rollout.sh) tuân thủ đúng Runbook §09.6–§09.7 (đóng ghi, drain, xác minh backup, dừng writer không dùng `|| true`, giữ maintenance khi lỗi); đã cập nhật [09. Deployment infrastructure.md](../../09.%20Deployment%20infrastructure.md#L112-L114) và đạt harness `4/4`.
+- **Quyết định `R1-12` (`ec2-rollout.sh`):** Chốt giữ và nâng cấp [ec2-rollout.sh](../../../SHIELD-Infrastructure/scripts/ec2-rollout.sh) tuân thủ đúng Runbook §09.6–§09.7 (đóng ghi, drain, xác minh backup, dừng writer không dùng `|| true`, giữ maintenance khi lỗi); đã cập nhật [09. Deployment infrastructure.md](../../09.%20Deployment%20infrastructure.md#L112-L114) và đạt harness `4/4`.
 - **Giới hạn Docker cục bộ (`R1-04`):** Audit `pnpm audit --prod` (0 advisory), `eslint`, `tsc`, `NEXT_PUBLIC_MOCK_API=false pnpm build` (`Next.js 16.4.6`, `10/10` routes) và `16/16` Playwright E2E đã đạt; riêng build container `node:22-alpine` trên máy trạm bị Docker Desktop proxy nội bộ (`http.docker.internal:3128` / `hubproxy.docker.internal:5555`) timeout khi pull base image -> bước build image Node 22 + kiểm VT-13 chạy qua [.github/workflows/release-images.yml](../../../.github/workflows/release-images.yml) trên GitHub Actions.
 - **Lộ trình M5 (`R1-14`–`R1-15`):** Giữ trạng thái chưa chạy theo [PLAN-M5.md](../Upgrade/PLAN-M5.md) cho tới khi đóng Review 2 (`UP-14`).
 
@@ -23,22 +23,22 @@ Mỗi task chỉ đóng khi có commit/PR, kết quả kiểm chứng và ghi ch
 ### R1-01 · Giữ lượt xác nhận chưa rõ kết quả — B, A kiểm ledger
 
 - [x] Giữ tracker của lần `PENDING`/`UNKNOWN` khi chat trả draft mới. Giữ khả năng tra cứu bằng key cũ và áp dụng điều kiện mở xác nhận mới theo §6.2.
-- **Nghiệm thu.** Ca hồi quy bao gồm lần confirm đã ghi sổ nhưng mất phản hồi, sau đó chat trả draft mới. UI vẫn tra cứu bằng GET, giữ khóa xác nhận theo hợp đồng và ghi nhận đúng một debit, một receipt cho lần gốc. [Hồ sơ R1-01](R1-01.md) · [Assistant](../../../TrustPay-Frontend/src/app/%28workspace%29/assistant/page.tsx) · [API Contracts §6.2](../../07.%20API%20contracts.md)
+- **Nghiệm thu.** Ca hồi quy bao gồm lần confirm đã ghi sổ nhưng mất phản hồi, sau đó chat trả draft mới. UI vẫn tra cứu bằng GET, giữ khóa xác nhận theo hợp đồng và ghi nhận đúng một debit, một receipt cho lần gốc. [Hồ sơ R1-01](R1-01.md) · [Assistant](../../../SHIELD-Frontend/src/app/%28workspace%29/assistant/page.tsx) · [API Contracts §6.2](../../07.%20API%20contracts.md)
 
 ### R1-02 · Dọn mic khi hủy hoặc rời luồng thu — B
 
 - [x] Ràng buộc yêu cầu quyền mic, stream, recorder và timer với cùng vòng đời. Dừng stream trả về muộn và dọn tài nguyên khi rời trạng thái thu.
-- **Nghiệm thu.** Kiểm quyền mic trả về sau khi rời trang, nhấn mic lặp lúc chờ quyền, hủy thu và chuyển sang gửi text hoặc phát TTS. Các nhánh bị hủy dừng track và bỏ kết quả cũ. Giữ tự dừng ở 30 giây, transcript sửa được và text fallback. [Hồ sơ R1-02](R1-02.md) · [Assistant](../../../TrustPay-Frontend/src/app/%28workspace%29/assistant/page.tsx) · [Voice Design](../../13.%20Voice%20Interaction%20Design.md)
+- **Nghiệm thu.** Kiểm quyền mic trả về sau khi rời trang, nhấn mic lặp lúc chờ quyền, hủy thu và chuyển sang gửi text hoặc phát TTS. Các nhánh bị hủy dừng track và bỏ kết quả cũ. Giữ tự dừng ở 30 giây, transcript sửa được và text fallback. [Hồ sơ R1-02](R1-02.md) · [Assistant](../../../SHIELD-Frontend/src/app/%28workspace%29/assistant/page.tsx) · [Voice Design](../../13.%20Voice%20Interaction%20Design.md)
 
 ### R1-03 · Sửa tranh chấp semaphore STT/TTS — A và B
 
 - [x] Chọn một tầng giữ permit cho mỗi lượt gọi provider, rà cả STT lẫn TTS và giữ giới hạn đồng thời chung với LLM.
-- **Nghiệm thu.** Ca tự động đi qua cách wiring live với transport giả lập. Ở giới hạn `1` và `2`, các lượt đã xếp hàng hoàn tất hoặc trả lỗi giới hạn thời gian theo hợp đồng. Kiểm permit được trả khi timeout hoặc hủy. Chạy lại VT-04 và E2E-03. [Hồ sơ R1-03](R1-03.md) · [Voice API](../../../TrustPay-Backend/app/api/v1/voice.py) · [Provider wiring](../../../TrustPay-Backend/app/main.py)
+- **Nghiệm thu.** Ca tự động đi qua cách wiring live với transport giả lập. Ở giới hạn `1` và `2`, các lượt đã xếp hàng hoàn tất hoặc trả lỗi giới hạn thời gian theo hợp đồng. Kiểm permit được trả khi timeout hoặc hủy. Chạy lại VT-04 và E2E-03. [Hồ sơ R1-03](R1-03.md) · [Voice API](../../../SHIELD-Backend/app/api/v1/voice.py) · [Provider wiring](../../../SHIELD-Backend/app/main.py)
 
 ### R1-04 · Vá dependency frontend và xác minh build phát hành — B, A kiểm image
 
 - [x] Nâng Next.js lên bản 16.x đã vá, cập nhật lockfile bằng pnpm và rà advisory production theo cấu hình self-hosted. Xử lý lỗi build mặc định ở `next/font/google` hoặc chốt thay đổi đường build cùng với CI và Dockerfile. *(Đã đạt local lint/tsc/build `16.4.6` & `0` prod vulnerabilities; riêng pull `node:22-alpine` trên Docker Desktop cục bộ bị proxy timeout -> kiểm image trên `release-images.yml`.)*
-- **Nghiệm thu.** Có audit mới và kết luận về các advisory còn lại. Lint, TypeScript và đường production build dùng trong release đều đạt trên Node 22. Có kết quả kiểm image ứng viên và smoke frontend/cùng origin. [Hồ sơ R1-04](R1-04.md) · [Manifest](../../../TrustPay-Frontend/package.json) · [Dockerfile](../../../TrustPay-Frontend/Dockerfile) · [CVE-2026-44578](https://github.com/vercel/next.js/security/advisories/GHSA-c4j6-fc7j-m34r)
+- **Nghiệm thu.** Có audit mới và kết luận về các advisory còn lại. Lint, TypeScript và đường production build dùng trong release đều đạt trên Node 22. Có kết quả kiểm image ứng viên và smoke frontend/cùng origin. [Hồ sơ R1-04](R1-04.md) · [Manifest](../../../SHIELD-Frontend/package.json) · [Dockerfile](../../../SHIELD-Frontend/Dockerfile) · [CVE-2026-44578](https://github.com/vercel/next.js/security/advisories/GHSA-c4j6-fc7j-m34r)
 
 ### R1-05 · Sửa gate cách ly trong CI và release — A
 
@@ -48,34 +48,34 @@ Mỗi task chỉ đóng khi có commit/PR, kết quả kiểm chứng và ghi ch
 ### R1-06 · Kiểm chính artifact Arena trước khi đóng gói — A và B
 
 - [x] Chạy validator trên `arena-report.v1.json` thực tế khi có file sắp được đóng gói. Kiểm schema, redaction trên dữ liệu đã giải mã, ID và tính nhất quán của số mẫu, metric, cặp so sánh theo hợp đồng.
-- **Nghiệm thu.** File hợp lệ và bản phát hành chưa có report xử lý đúng hợp đồng. File có metric tỷ lệ tử số vượt mẫu số hoặc dữ liệu chưa làm sạch bị từ chối trước khi push image. Trường hợp cặp thiếu được báo theo §11.7. [Hồ sơ R1-06](R1-06.md) · [Validator](../../../TrustPay-Arena/exporter/validate_report.py) · [API Contracts §7](../../07.%20API%20contracts.md) · [Testing §11.6–§11.7](../../11.%20Testing%20%26%20Evaluation%20Strategy.md)
+- **Nghiệm thu.** File hợp lệ và bản phát hành chưa có report xử lý đúng hợp đồng. File có metric tỷ lệ tử số vượt mẫu số hoặc dữ liệu chưa làm sạch bị từ chối trước khi push image. Trường hợp cặp thiếu được báo theo §11.7. [Hồ sơ R1-06](R1-06.md) · [Validator](../../../SHIELD-Arena/exporter/validate_report.py) · [API Contracts §7](../../07.%20API%20contracts.md) · [Testing §11.6–§11.7](../../11.%20Testing%20%26%20Evaluation%20Strategy.md)
 
 ## P2 — Sửa và kiểm lại các luồng liên quan
 
 ### R1-07 · Áp dụng Privacy Guardian và giảm thời gian giữ PIN — A và B
 
 - [x] Áp dụng cùng chính sách lọc lên answer trả qua API, message lưu DB và slot đưa vào prompt lượt sau. Tách Demo PIN khỏi `variables` của mutation được giữ trong cache.
-- **Nghiệm thu.** Dùng marker tổng hợp trong kiểm thử dữ liệu để xác minh output, lưu trữ và context lượt sau đúng chính sách. Sau confirm thành công hoặc thất bại, cache và state khôi phục không giữ PIN. [Hồ sơ R1-07](R1-07.md) · [Conversation service](../../../TrustPay-Backend/app/modules/conversation/service.py) · [Assistant](../../../TrustPay-Frontend/src/app/%28workspace%29/assistant/page.tsx) · [AI Agent Design](../../12.%20AI%20Agent%20Design.md)
+- **Nghiệm thu.** Dùng marker tổng hợp trong kiểm thử dữ liệu để xác minh output, lưu trữ và context lượt sau đúng chính sách. Sau confirm thành công hoặc thất bại, cache và state khôi phục không giữ PIN. [Hồ sơ R1-07](R1-07.md) · [Conversation service](../../../SHIELD-Backend/app/modules/conversation/service.py) · [Assistant](../../../SHIELD-Frontend/src/app/%28workspace%29/assistant/page.tsx) · [AI Agent Design](../../12.%20AI%20Agent%20Design.md)
 
 ### R1-08 · Hỏi lại khi chưa xác định giao dịch — B
 
 - [x] Tôn trọng `NEED_CLARIFICATION` và xử lý rõ mã thiếu hoặc sai định dạng. Giữ truy vấn giao dịch gần nhất cho ý định đã xác định rõ theo hợp đồng.
-- **Nghiệm thu.** Với nhiều giao dịch trong một phiên, kiểm ca thiếu mã, mã hợp lệ, mã không tìm thấy và câu hỏi tường minh về giao dịch gần nhất. Câu trả lời chỉ xác nhận trạng thái của giao dịch đã xác định. [Hồ sơ R1-08](R1-08.md) · [Agent nodes](../../../TrustPay-Backend/app/modules/agent/nodes.py) · [AI Agent Design](../../12.%20AI%20Agent%20Design.md)
+- **Nghiệm thu.** Với nhiều giao dịch trong một phiên, kiểm ca thiếu mã, mã hợp lệ, mã không tìm thấy và câu hỏi tường minh về giao dịch gần nhất. Câu trả lời chỉ xác nhận trạng thái của giao dịch đã xác định. [Hồ sơ R1-08](R1-08.md) · [Agent nodes](../../../SHIELD-Backend/app/modules/agent/nodes.py) · [AI Agent Design](../../12.%20AI%20Agent%20Design.md)
 
 ### R1-09 · Báo đúng kết quả commit khi đối soát — A
 
 - [x] Tăng `expired_count` sau commit thành công. Phân biệt contention với lỗi DB và giữ ý nghĩa riêng của dry run.
-- **Nghiệm thu.** Ca lỗi lúc commit giữ xác nhận `PENDING`, báo lỗi đúng và không tăng số đã chốt. Ca thành công chốt đúng một lần. Chạy lại kiểm thử recovery và reconciliation của VT-09. [Hồ sơ R1-09](R1-09.md) · [Reconciliation](../../../TrustPay-Backend/app/modules/transaction/reconciliation.py) · [API Contracts §6.1](../../07.%20API%20contracts.md)
+- **Nghiệm thu.** Ca lỗi lúc commit giữ xác nhận `PENDING`, báo lỗi đúng và không tăng số đã chốt. Ca thành công chốt đúng một lần. Chạy lại kiểm thử recovery và reconciliation của VT-09. [Hồ sơ R1-09](R1-09.md) · [Reconciliation](../../../SHIELD-Backend/app/modules/transaction/reconciliation.py) · [API Contracts §6.1](../../07.%20API%20contracts.md)
 
 ### R1-10 · Cho khách đọc đúng kết quả Arena — B
 
 - [x] Cho Guest mở `/arena` và `/evaluation` từ Welcome. Hiển thị **Chưa có dữ liệu** khi thiếu artifact hợp lệ, **Chưa đo** khi metric thiếu hoặc mẫu số bằng 0. Hiển thị tử số, mẫu số, chế độ, giới hạn và cặp thiếu theo hợp đồng.
-- **Nghiệm thu.** Kiểm trình duyệt chưa có phiên với file vắng, file lỗi và file hợp lệ. Phân biệt `0/N` với chưa đo. Hai trang chỉ đọc dữ liệu tĩnh, các màn hình ví và giao dịch vẫn yêu cầu phiên. [Hồ sơ R1-10](R1-10.md) · [Arena viewer](../../../TrustPay-Frontend/src/features/arena/arena-viewer.tsx) · [API Contracts §2 và §7](../../07.%20API%20contracts.md)
+- **Nghiệm thu.** Kiểm trình duyệt chưa có phiên với file vắng, file lỗi và file hợp lệ. Phân biệt `0/N` với chưa đo. Hai trang chỉ đọc dữ liệu tĩnh, các màn hình ví và giao dịch vẫn yêu cầu phiên. [Hồ sơ R1-10](R1-10.md) · [Arena viewer](../../../SHIELD-Frontend/src/features/arena/arena-viewer.tsx) · [API Contracts §2 và §7](../../07.%20API%20contracts.md)
 
 ### R1-11 · Khóa đầu vào và nhãn đánh giá — A và B
 
 - [x] Kiểm payload gốc tại ToolGateway trước chuẩn hóa. Khóa version, seed, tham chiếu dữ liệu và nhãn của fixture tổng hợp dùng cho cặp kiểm tra M5. Cố định thời điểm hoặc seed của `AI-CLR-13` theo nhãn đã khóa trước khi đo held-out.
-- **Nghiệm thu.** Ca DTO hợp lệ vẫn hoạt động. Trường lạ hoặc sai kiểu bị từ chối theo quy tắc strict. Hai lượt M5 dùng cùng fixture đã duyệt. Ca AI cho cùng kết quả kỳ vọng khi QA chạy qua ranh giới tháng. [Hồ sơ R1-11](R1-11.md) · [ToolGateway](../../../TrustPay-Backend/app/modules/agentshield/gateway.py) · [Nhãn AI](../../../TrustPay-Datasets/ai-vietnamese-eval.v1.json) · [Danh mục Arena](../../../TrustPay-Datasets/arena-fixtures.v1.json)
+- **Nghiệm thu.** Ca DTO hợp lệ vẫn hoạt động. Trường lạ hoặc sai kiểu bị từ chối theo quy tắc strict. Hai lượt M5 dùng cùng fixture đã duyệt. Ca AI cho cùng kết quả kỳ vọng khi QA chạy qua ranh giới tháng. [Hồ sơ R1-11](R1-11.md) · [ToolGateway](../../../SHIELD-Backend/app/modules/agentshield/gateway.py) · [Nhãn AI](../../../SHIELD-Datasets/ai-vietnamese-eval.v1.json) · [Danh mục Arena](../../../SHIELD-Datasets/arena-fixtures.v1.json)
 
 ### R1-12 · Đưa script rollout về đúng runbook nếu dùng — A và Operator
 

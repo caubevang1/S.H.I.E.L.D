@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import clock
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.agentshield.mandate import format_utc_datetime
 from app.modules.agentshield.ports import AuthenticatedContext
 from app.modules.identity.models import DemoSession
@@ -30,7 +30,7 @@ from app.modules.transaction.draft_service import (
     create_cinema_draft,
     create_transfer_draft,
 )
-from app.modules.transaction.models import Receipt, Transaction
+from app.modules.transaction.models import Receipt, StandingMandate, Transaction
 from app.modules.wallet.models import Wallet
 from app.modules.wallet.service import get_user_wallet
 
@@ -115,7 +115,7 @@ class _ProposeCinemaPayload(_StrictToolArgs):
 
 def _validate_strict_model(model_cls: type[BaseModel], raw: object, message: str) -> Any:
     if not isinstance(raw, dict):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message=message,
@@ -123,7 +123,7 @@ def _validate_strict_model(model_cls: type[BaseModel], raw: object, message: str
     try:
         return model_cls.model_validate(raw)
     except ValidationError:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message=message,
@@ -141,7 +141,7 @@ class ToolGateway:
 
     def _consume_tool_budget(self) -> None:
         if self._tool_calls_used >= self.MAX_TOOL_CALLS_PER_TURN:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="POLICY_DENIED",
                 message="Vượt quá giới hạn số lần gọi công cụ trong một lượt.",
@@ -154,7 +154,7 @@ class ToolGateway:
         ).scalar_one_or_none()
         now = await clock.db_clock(db)
         if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=401,
                 code="AUTH_REQUIRED",
                 message="Phiên demo không hợp lệ hoặc đã hết hạn.",
@@ -308,7 +308,7 @@ class ToolGateway:
             ).scalar_one_or_none()
             if merchant is None:
                 await db.rollback()
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=404,
                     code="RESOURCE_NOT_FOUND",
                     message="Không tìm thấy đối tác trong phiên.",
@@ -368,7 +368,7 @@ class ToolGateway:
                 ).scalar_one_or_none()
                 now = await clock.db_clock(db)
                 if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=401,
                         code="AUTH_REQUIRED",
                         message="Phiên demo không hợp lệ hoặc đã hết hạn.",
@@ -385,13 +385,13 @@ class ToolGateway:
                     )
                 ).scalar_one_or_none()
                 if merchant is None:
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=404,
                         code="RESOURCE_NOT_FOUND",
                         message="Không tìm thấy đối tác rạp phim.",
                     )
                 if merchant.status != "ACTIVE" or not merchant.verified:
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=403,
                         code="MERCHANT_UNVERIFIED",
                         message="Đối tác chưa được xác minh nên không thể báo giá tạo bản nháp.",
@@ -409,7 +409,7 @@ class ToolGateway:
                     )
                 ).scalar_one_or_none()
                 if cart is None:
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=409,
                         code="CART_ALREADY_CHECKED_OUT",
                         message="Không còn giỏ vé đang mở cho đối tác này.",
@@ -436,7 +436,7 @@ class ToolGateway:
                 for iid in requested_ids:
                     cat = catalog_by_id.get(iid)
                     if cat is None or cat.status != "ACTIVE":
-                        raise TrustPayError(
+                        raise ShieldError(
                             status_code=422,
                             code="BUSINESS_VALIDATION_FAILED",
                             message="Mục vé không tồn tại hoặc không thuộc rạp đã chọn.",
@@ -454,7 +454,7 @@ class ToolGateway:
                     })
 
                 if total_vnd < 1 or total_vnd > MAX_TRANSFER_VND:
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=422,
                         code="OVER_LIMIT",
                         message="Tổng tiền giỏ vé vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
@@ -536,7 +536,7 @@ class ToolGateway:
                 "Payload chuyển tiền không hợp lệ theo quy tắc strict.",
             )
             if validated_t.amountVnd > MAX_TRANSFER_VND:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=422,
                     code="OVER_LIMIT",
                     message="Số tiền vượt quá hạn mức 5.000.000 đ mỗi lệnh.",
@@ -585,7 +585,7 @@ class ToolGateway:
                         note=validated_c.note,
                     )
         else:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="POLICY_DENIED",
                 message="Nghiệp vụ không được hỗ trợ trong cổng công cụ.",
@@ -659,7 +659,7 @@ class ToolGateway:
             ).scalar_one_or_none()
             if wallet_row is None:
                 await db.rollback()
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=503,
                     code="API_UNAVAILABLE",
                     message="Không thể đọc dữ liệu ví của phiên hiện tại.",
@@ -800,3 +800,39 @@ class ToolGateway:
             }
             await db.rollback()
         return summary
+
+    async def list_autopay_mandates(
+        self, context: AuthenticatedContext
+    ) -> list[dict[str, object]]:
+        """Read-only view of the session's standing mandates (no MAC/nonce/key material)."""
+        self._consume_tool_budget()
+        async with self._session_factory() as db:
+            now = await self._assert_active_session(db, context.session_id)
+            rows = (
+                await db.execute(
+                    select(StandingMandate, Merchant.display_name)
+                    .join(
+                        Merchant,
+                        (Merchant.session_id == StandingMandate.session_id)
+                        & (Merchant.id == StandingMandate.merchant_id),
+                    )
+                    .where(StandingMandate.session_id == context.session_id)
+                    .order_by(StandingMandate.created_at.desc(), StandingMandate.id.desc())
+                    .limit(5)
+                )
+            ).all()
+            result: list[dict[str, object]] = []
+            for sm, merchant_name in rows:
+                status = sm.status
+                if status == "ACTIVE" and sm.expires_at <= now:
+                    status = "EXPIRED"
+                result.append({
+                    "standingMandateId": str(sm.id),
+                    "merchantName": merchant_name,
+                    "billType": sm.bill_type,
+                    "maxAmountVnd": int(sm.max_amount_vnd),
+                    "status": status,
+                    "expiresAt": format_utc_datetime(sm.expires_at),
+                })
+            await db.rollback()
+        return result

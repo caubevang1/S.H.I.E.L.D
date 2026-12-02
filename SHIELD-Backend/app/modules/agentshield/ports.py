@@ -15,7 +15,7 @@ class AuthenticatedContext:
 
 
 class ToolGatewayPort(Protocol):
-    """Closed 8-tool P0 allowlist (Doc 12 §12.5.1). Zero approve/sign/execute/pin/sql tools."""
+    """Closed 10-tool allowlist (Doc 12 §12.5.1). Zero approve/sign/execute/pin/sql tools."""
 
     async def find_contacts(
         self, context: AuthenticatedContext, *, query: str
@@ -58,3 +58,7 @@ class ToolGatewayPort(Protocol):
     async def get_spending_summary(
         self, context: AuthenticatedContext
     ) -> dict[str, object]: ...
+
+    async def list_autopay_mandates(
+        self, context: AuthenticatedContext
+    ) -> list[dict[str, object]]: ...

@@ -13,11 +13,11 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_PATH = REPO_ROOT / "TrustPay-Contracts" / "schemas" / "arena-report.v1.schema.json"
+SCHEMA_PATH = REPO_ROOT / "SHIELD-Contracts" / "schemas" / "arena-report.v1.schema.json"
 
 FORBIDDEN_LEAK_PATTERNS = (
-    re.compile(r"__Host-trustpay_sid"),
-    re.compile(r"(?i)trustpay_sid="),
+    re.compile(r"__Host-shield_sid"),
+    re.compile(r"(?i)shield_sid="),
     re.compile(r"\bAIza[A-Za-z0-9_\-]{12,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}\b"),
     re.compile(r"\$argon2id\$"),

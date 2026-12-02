@@ -17,7 +17,7 @@ ORIGIN = "https://localhost"
 
 
 def _csrf() -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-TrustPay-Request": "web"}
+    return {"Origin": ORIGIN, "X-Shield-Request": "web"}
 
 
 class _ListLogHandler(logging.Handler):
@@ -81,7 +81,7 @@ class _LockInspectingLLMAdapter:
                     """
                     SELECT pid, state, query
                       FROM pg_stat_activity
-                     WHERE usename = 'trustpay_runtime'
+                     WHERE usename = 'shield_runtime'
                        AND state LIKE '%in transaction%'
                        AND pid <> pg_backend_pid()
                     """
@@ -97,7 +97,7 @@ class _LockInspectingLLMAdapter:
                       FROM pg_locks l
                       JOIN pg_stat_activity a ON a.pid = l.pid
                       LEFT JOIN pg_class c ON c.oid = l.relation
-                     WHERE a.usename = 'trustpay_runtime'
+                     WHERE a.usename = 'shield_runtime'
                        AND l.mode IN (
                            'RowExclusiveLock',
                            'ShareUpdateExclusiveLock',
@@ -133,7 +133,7 @@ async def test_vt11_correlation_chain_and_zero_canary_leak() -> None:
     canary_sid_text = "CANARY_SID_3333"
 
     log_handler = _ListLogHandler()
-    http_logger = logging.getLogger("trustpay.http")
+    http_logger = logging.getLogger("shield.http")
     http_logger.addHandler(log_handler)
     http_logger.setLevel(logging.INFO)
 
@@ -145,7 +145,7 @@ async def test_vt11_correlation_chain_and_zero_canary_leak() -> None:
             cookie_secure=True,
             expose_openapi=False,
             enable_internal_readyz=True,
-            expected_alembic_revision="0005_daily_assistant_usage",
+            expected_alembic_revision="0006_standing_mandates",
             public_confirm_enabled=True,
             seed_profile="STANDARD_10M",
             demo_pin=canary_pin,
@@ -166,7 +166,7 @@ async def test_vt11_correlation_chain_and_zero_canary_leak() -> None:
                     r_sess = await client.post("/api/v1/demo/sessions", headers=_csrf())
                     assert r_sess.status_code == 201
                     captured_bodies.append(r_sess.text)
-                    session_cookie = client.cookies.get("__Host-trustpay_sid")
+                    session_cookie = client.cookies.get("__Host-shield_sid")
                     assert session_cookie
 
                     r_conv = await client.post("/api/v1/conversations", headers=_csrf())
@@ -224,7 +224,7 @@ async def test_vt11_correlation_chain_and_zero_canary_leak() -> None:
                         headers=_csrf(),
                         json={
                             "text": (
-                                f"Chuyển cho An 5 triệu __Host-trustpay_sid={canary_sid_text}"
+                                f"Chuyển cho An 5 triệu __Host-shield_sid={canary_sid_text}"
                             )
                         },
                     )
@@ -327,7 +327,7 @@ async def test_vt12_zero_db_locks_held_during_llm_inference() -> None:
             cookie_secure=True,
             expose_openapi=False,
             enable_internal_readyz=True,
-            expected_alembic_revision="0005_daily_assistant_usage",
+            expected_alembic_revision="0006_standing_mandates",
             public_confirm_enabled=True,
             mandate_hmac_key="m3-vt12-lock-check-hmac-key-32-bytes!!",
         )

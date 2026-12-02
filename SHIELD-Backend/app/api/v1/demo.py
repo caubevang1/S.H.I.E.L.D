@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.identity.dependencies import get_db_session, require_session
 from app.modules.identity.security import AuthenticatedSession
 from app.modules.identity.service import create_session, format_utc_datetime, reset_session
@@ -41,7 +41,7 @@ async def create_demo_session(
         _client_bucket_key(request)
     )
     if not allowed:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=429,
             code="RATE_LIMITED",
             message="Quá số lần tạo phiên cho phép. Vui lòng thử lại sau.",
@@ -82,7 +82,7 @@ async def reset_demo_session(
         _client_bucket_key(request)
     )
     if not allowed:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=429,
             code="RATE_LIMITED",
             message="Quá số lần đặt lại phiên cho phép. Vui lòng thử lại sau.",

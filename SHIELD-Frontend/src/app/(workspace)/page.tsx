@@ -22,7 +22,7 @@ import { useCurrentUser } from "@/features/account/session";
 import { useAssistantEntry } from "@/features/assistant/assistant-entry";
 import { TopUp } from "@/features/wallet/top-up";
 import { WalletActivity } from "@/features/wallet/wallet-activity";
-import { trustPayClient } from "@/lib/api/client";
+import { shieldClient } from "@/lib/api/client";
 import { formatVnd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -56,7 +56,7 @@ function getVnGreeting(): string {
 function maskWalletId(walletId: string): string {
   const compact = walletId.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   const tail = compact.slice(-4) || "0000";
-  return `Ví TrustPay •••• ${tail}`;
+  return `Ví S.H.I.E.L.D •••• ${tail}`;
 }
 
 export default function HomePage() {
@@ -73,12 +73,12 @@ export default function HomePage() {
 
   const wallet = useQuery({
     queryKey: ["wallet"],
-    queryFn: () => trustPayClient.getWallet(),
+    queryFn: () => shieldClient.getWallet(),
     refetchOnMount: "always",
   });
   const bills = useQuery({
     queryKey: ["walletBills"],
-    queryFn: () => trustPayClient.getWalletBills(),
+    queryFn: () => shieldClient.getWalletBills(),
     refetchOnMount: "always",
   });
   const unpaid = bills.data?.items.find((bill) => bill.status === "UNPAID");
@@ -106,7 +106,7 @@ export default function HomePage() {
           <div className="min-w-0">
             <p className="text-xs font-medium text-hero-muted">{getVnGreeting()}</p>
             <p className="mt-0.5 truncate text-base font-semibold text-white sm:text-lg">
-              {user?.displayName ?? "TrustPay"}
+              {user?.displayName ?? "S.H.I.E.L.D"}
             </p>
           </div>
           <Link

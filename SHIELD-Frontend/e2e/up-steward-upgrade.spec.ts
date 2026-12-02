@@ -6,7 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { startDemoAndOpenAssistant } from "./session-fixture";
 
 function generateWebmOpusBase64(): string {
-  const dir = mkdtempSync(join(tmpdir(), "trustpay-up-audio-"));
+  const dir = mkdtempSync(join(tmpdir(), "shield-up-audio-"));
   const out = join(dir, "sample.webm");
   try {
     execFileSync("ffmpeg", [

@@ -1,6 +1,6 @@
 {
   "datasetVersion": "ai-vietnamese-eval-v1",
-  "seed": "trustpay-ai-eval-seed-2026-11-v1",
+  "seed": "shield-ai-eval-seed-2026-11-v1",
   "evaluationReferenceTimeUtc": "2026-11-25T04:45:00.000Z",
   "lockedAt": "2026-11-25T04:45:00.000Z",
   "heldOutPolicy": "Separated from dev prompt examples in p0-intent-vi-v1",

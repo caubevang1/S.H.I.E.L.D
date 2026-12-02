@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.modules.audit.service import list_security_events
 from app.modules.identity.dependencies import get_db_session, require_session
 from app.modules.identity.security import AuthenticatedSession
@@ -20,7 +20,7 @@ VALID_DECISIONS = frozenset({"ALLOW", "BLOCK", "REVIEW"})
 
 def _parse_utc_datetime(raw: str, field_name: str) -> datetime:
     if not raw.endswith("Z"):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Tham số thời gian phải ở định dạng UTC ISO 8601 (Z).",
@@ -29,7 +29,7 @@ def _parse_utc_datetime(raw: str, field_name: str) -> datetime:
     try:
         return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(UTC)
     except ValueError:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Tham số thời gian không hợp lệ.",
@@ -41,14 +41,14 @@ def _validate_single_params(request: Request, allowed: frozenset[str]) -> dict[s
     seen: dict[str, str] = {}
     for key, val in request.query_params.multi_items():
         if key not in allowed:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số truy vấn không được hỗ trợ.",
                 details=[SafeErrorDetail(field=key[:120], issue="UNKNOWN_QUERY_PARAM")],
             )
         if key in seen:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số truy vấn không được lặp lại.",
@@ -74,7 +74,7 @@ async def list_security_events_endpoint(
         except ValueError:
             limit = -1
         if limit < 1 or limit > 50:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số limit phải nằm trong khoảng 1..50.",
@@ -88,7 +88,7 @@ async def list_security_events_endpoint(
             if str(correlation_id) != params["correlationId"]:
                 raise ValueError("non-canonical")
         except ValueError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số correlationId phải là UUID chuẩn.",
@@ -97,7 +97,7 @@ async def list_security_events_endpoint(
 
     decision = params.get("decision")
     if decision is not None and decision not in VALID_DECISIONS:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Tham số decision không hợp lệ.",
@@ -107,7 +107,7 @@ async def list_security_events_endpoint(
     from_dt = _parse_utc_datetime(params["from"], "from") if "from" in params else None
     to_dt = _parse_utc_datetime(params["to"], "to") if "to" in params else None
     if from_dt is not None and to_dt is not None and from_dt >= to_dt:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Mốc thời gian from phải nhỏ hơn to.",

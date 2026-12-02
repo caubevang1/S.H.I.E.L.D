@@ -4,22 +4,22 @@
 BEGIN;
 CREATE ROLE arena_runner LOGIN NOINHERIT PASSWORD :'runtime_password';
 CREATE ROLE arena_executor NOLOGIN NOINHERIT;
-REVOKE ALL ON DATABASE trustpay_arena_m007 FROM PUBLIC;
+REVOKE ALL ON DATABASE shield_arena_m007 FROM PUBLIC;
 REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
-GRANT CONNECT ON DATABASE trustpay_arena_m007 TO arena_runner;
+GRANT CONNECT ON DATABASE shield_arena_m007 TO arena_runner;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 CREATE SCHEMA arena;
 GRANT USAGE ON SCHEMA arena TO arena_runner, arena_executor;
 
 CREATE TABLE arena.checkpoint (
-    marker text PRIMARY KEY CHECK (marker = 'TRUSTPAY_ARENA_M007'),
+    marker text PRIMARY KEY CHECK (marker = 'SHIELD_ARENA_M007'),
     revision text NOT NULL,
     config_sha text NOT NULL CHECK (config_sha ~ '^[0-9a-f]{64}$'),
     instance_id uuid NOT NULL DEFAULT gen_random_uuid(),
     replay_armed boolean NOT NULL DEFAULT false
 );
 INSERT INTO arena.checkpoint (marker, revision, config_sha)
-VALUES ('TRUSTPAY_ARENA_M007', 'm007_001', :'config_sha');
+VALUES ('SHIELD_ARENA_M007', 'm007_001', :'config_sha');
 
 CREATE TABLE arena.fixture (
     case_id text PRIMARY KEY,

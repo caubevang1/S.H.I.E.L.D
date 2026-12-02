@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shield.local/schemas/autopay-mandate.v1.schema.json",
+  "title": "S.H.I.E.L.D Autopay Standing Mandate v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "data",
+    "meta"
+  ],
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/StandingMandateView"
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId"
+      ],
+      "properties": {
+        "requestId": {
+          "$ref": "#/$defs/Uuid"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "StandingMandateView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "standingMandateId",
+        "merchantId",
+        "merchantName",
+        "billType",
+        "maxAmountVnd",
+        "status",
+        "createdAt",
+        "expiresAt",
+        "revokedAt"
+      ],
+      "properties": {
+        "standingMandateId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "merchantId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "merchantName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "billType": {
+          "const": "ELECTRICITY"
+        },
+        "maxAmountVnd": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000000
+        },
+        "status": {
+          "enum": [
+            "ACTIVE",
+            "REVOKED",
+            "EXPIRED"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "revokedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "CreateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "merchantId",
+        "billType",
+        "maxAmountVnd",
+        "demoPin"
+      ],
+      "properties": {
+        "merchantId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "billType": {
+          "const": "ELECTRICITY"
+        },
+        "maxAmountVnd": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000000
+        },
+        "demoPin": {
+          "type": "string",
+          "pattern": "^[0-9]{6}$"
+        }
+      }
+    }
+  }
+}

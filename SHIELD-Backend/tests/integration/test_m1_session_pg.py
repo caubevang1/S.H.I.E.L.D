@@ -15,7 +15,7 @@ ORIGIN = "https://localhost"
 
 
 def _csrf_headers() -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-TrustPay-Request": "web"}
+    return {"Origin": ORIGIN, "X-Shield-Request": "web"}
 
 
 async def test_vt01_m1_pg16_migration_roles_sessions_and_isolation() -> None:
@@ -45,7 +45,7 @@ async def test_vt01_m1_pg16_migration_roles_sessions_and_isolation() -> None:
             cookie_secure=True,
             expose_openapi=False,
             enable_internal_readyz=True,
-            expected_alembic_revision="0005_daily_assistant_usage",
+            expected_alembic_revision="0006_standing_mandates",
             seed_profile="STANDARD_10M",
         )
         app = create_app(settings, use_null_pool=True)
@@ -65,7 +65,7 @@ async def test_vt01_m1_pg16_migration_roles_sessions_and_isolation() -> None:
 
                 r_ready = await client_a.get("/readyz")
                 assert r_ready.status_code == 200
-                assert r_ready.json()["data"]["revision"] == "0005_daily_assistant_usage"
+                assert r_ready.json()["data"]["revision"] == "0006_standing_mandates"
 
                 # OpenAPI disabled in non-dev
                 assert (await client_a.get("/docs")).status_code == 404
@@ -79,7 +79,7 @@ async def test_vt01_m1_pg16_migration_roles_sessions_and_isolation() -> None:
                 # CSRF checks on POST /demo/sessions (Profile A)
                 r_bad_origin = await client_a.post(
                     "/api/v1/demo/sessions",
-                    headers={"Origin": "https://evil.example", "X-TrustPay-Request": "web"},
+                    headers={"Origin": "https://evil.example", "X-Shield-Request": "web"},
                 )
                 assert r_bad_origin.status_code == 403
                 assert r_bad_origin.json()["error"]["code"] == "CSRF_REJECTED"
@@ -139,9 +139,9 @@ async def test_vt01_m1_pg16_migration_roles_sessions_and_isolation() -> None:
                 )
                 for item in ca_items:
                     assert set(item.keys()) == {
-                        "contactId", "displayName", "maskedAccount", "isTrustPayUser",
+                        "contactId", "displayName", "maskedAccount", "isShieldUser",
                     }
-                    assert item["isTrustPayUser"] is False
+                    assert item["isShieldUser"] is False
 
                 # Vietnamese diacritics & duplicate name prefix search
                 minh_items = (await client_a.get("/api/v1/contacts?q=Minh")).json()["data"][

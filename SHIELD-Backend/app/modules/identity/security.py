@@ -16,7 +16,7 @@ _ARGON2_HASHER = PasswordHasher(
     hash_len=32,
     salt_len=16,
 )
-_DUMMY_ARGON2_HASH = _ARGON2_HASHER.hash("trustpay-dummy-timing-shield-2026")
+_DUMMY_ARGON2_HASH = _ARGON2_HASHER.hash("shield-dummy-timing-shield-2026")
 
 
 @dataclass(frozen=True, slots=True)

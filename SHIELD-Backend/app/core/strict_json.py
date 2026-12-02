@@ -1,7 +1,7 @@
 import json
 from typing import Any
 
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 
 
 class DuplicateJsonKeyError(ValueError):
@@ -21,7 +21,7 @@ def loads_strict_json(raw_bytes: bytes) -> Any:
     try:
         text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Yêu cầu JSON phải mã hóa UTF-8 hợp lệ.",
@@ -30,14 +30,14 @@ def loads_strict_json(raw_bytes: bytes) -> Any:
     try:
         return json.loads(text, object_pairs_hook=unique_object_hook)
     except DuplicateJsonKeyError:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Yêu cầu không được chứa khóa JSON trùng lặp.",
             details=[SafeErrorDetail(field="body", issue="DUPLICATE_JSON_KEY")],
         ) from None
     except (json.JSONDecodeError, RecursionError):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Yêu cầu JSON không đúng định dạng.",

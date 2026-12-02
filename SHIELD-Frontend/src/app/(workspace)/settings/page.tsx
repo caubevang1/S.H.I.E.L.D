@@ -29,7 +29,7 @@ export default function SettingsPage() {
         <div className="divide-y divide-border/80 rounded-[24px] bg-card px-4 ring-1 ring-border/90 sm:px-5">
           <div className="flex min-w-0 items-center gap-3 py-4">
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-              {getInitials(user?.displayName ?? "TrustPay")}
+              {getInitials(user?.displayName ?? "S.H.I.E.L.D")}
             </span>
             <div className="min-w-0">
               <p className="break-words text-sm font-semibold">{user?.displayName}</p>

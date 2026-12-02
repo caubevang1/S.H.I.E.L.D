@@ -9,7 +9,7 @@ from pydantic import Field, StringConstraints, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.core.schemas import StrictModel
 from app.core.strict_json import loads_strict_json
 from app.modules.identity.dependencies import get_db_session, require_session
@@ -52,8 +52,8 @@ class ConfirmDraftRequestDto(StrictModel):
     demoPin: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
 
 
-def _validation_error(exc: ValidationError, msg: str) -> TrustPayError:
-    return TrustPayError(
+def _validation_error(exc: ValidationError, msg: str) -> ShieldError:
+    return ShieldError(
         status_code=400,
         code="INVALID_REQUEST",
         message=msg,

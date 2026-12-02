@@ -1,28 +1,52 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://trustpay.local/schemas/security-events.v1.schema.json",
-  "title": "TrustPay Security Events Page v1",
+  "$id": "https://shield.local/schemas/security-events.v1.schema.json",
+  "title": "S.H.I.E.L.D Security Events Page v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["data", "meta"],
+  "required": [
+    "data",
+    "meta"
+  ],
   "properties": {
     "data": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["items", "page"],
+      "required": [
+        "items",
+        "page"
+      ],
       "properties": {
         "items": {
           "type": "array",
-          "items": { "$ref": "#/$defs/SecurityEventItem" }
+          "items": {
+            "$ref": "#/$defs/SecurityEventItem"
+          }
         },
         "page": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["limit", "hasMore", "nextCursor"],
+          "required": [
+            "limit",
+            "hasMore",
+            "nextCursor"
+          ],
           "properties": {
-            "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
-            "hasMore": { "type": "boolean" },
-            "nextCursor": { "type": ["string", "null"], "maxLength": 1024 }
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "nextCursor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 1024
+            }
           }
         }
       }
@@ -30,9 +54,13 @@
     "meta": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["requestId"],
+      "required": [
+        "requestId"
+      ],
       "properties": {
-        "requestId": { "$ref": "#/$defs/Uuid" }
+        "requestId": {
+          "$ref": "#/$defs/Uuid"
+        }
       }
     }
   },
@@ -61,11 +89,22 @@
         "createdAt"
       ],
       "properties": {
-        "eventId": { "$ref": "#/$defs/Uuid" },
-        "correlationId": { "$ref": "#/$defs/Uuid" },
+        "eventId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "correlationId": {
+          "$ref": "#/$defs/Uuid"
+        },
         "source": {
           "type": "string",
-          "enum": ["API", "AGENT", "TOOL_GATEWAY", "AGENT_SHIELD", "LEDGER", "SYSTEM"]
+          "enum": [
+            "API",
+            "AGENT",
+            "TOOL_GATEWAY",
+            "AGENT_SHIELD",
+            "LEDGER",
+            "SYSTEM"
+          ]
         },
         "action": {
           "type": "string",
@@ -74,29 +113,71 @@
             "DRAFT_PREPARED",
             "POLICY_EVALUATED",
             "CONFIRMATION_FINALIZED",
-            "LEDGER_COMMITTED"
+            "LEDGER_COMMITTED",
+            "STANDING_MANDATE_ISSUED",
+            "STANDING_MANDATE_REVOKED"
           ]
         },
         "decision": {
-          "type": ["string", "null"],
-          "enum": ["ALLOW", "BLOCK", "REVIEW", null]
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "ALLOW",
+            "BLOCK",
+            "REVIEW",
+            null
+          ]
         },
-        "reasonCode": { "type": ["string", "null"] },
+        "reasonCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "confirmationStatus": {
-          "type": ["string", "null"],
-          "enum": ["PENDING", "SUCCEEDED", "REJECTED", "FAILED", "EXPIRED", "CANCELLED", null]
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "PENDING",
+            "SUCCEEDED",
+            "REJECTED",
+            "FAILED",
+            "EXPIRED",
+            "CANCELLED",
+            null
+          ]
         },
-        "policyVersion": { "type": ["string", "null"] },
-        "snapshotHashPrefix": { "type": ["string", "null"], "maxLength": 16 },
+        "policyVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "snapshotHashPrefix": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16
+        },
         "safeMetadata": {
           "type": "object",
           "additionalProperties": true
         },
         "transactionId": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
-        "createdAt": { "$ref": "#/$defs/UtcDateTime" }
+        "createdAt": {
+          "$ref": "#/$defs/UtcDateTime"
+        }
       }
     }
   }

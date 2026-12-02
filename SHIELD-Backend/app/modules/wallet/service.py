@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.modules.agentshield.mandate import format_utc_datetime
 from app.modules.registry.models import Bill, Merchant
 from app.modules.shared.constants import CURRENCY_VND
@@ -34,7 +34,7 @@ async def get_user_wallet(db: AsyncSession, *, session_id: UUID) -> WalletSummar
     )
     wallet = (await db.execute(stmt)).scalar_one_or_none()
     if wallet is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=503,
             code="API_UNAVAILABLE",
             message="Không thể đọc dữ liệu ví của tài khoản hiện tại.",
@@ -54,7 +54,7 @@ async def topup_user_wallet(
     note: str = "",
 ) -> dict[str, Any]:
     if type(amount_vnd) is not int or not (MIN_TOPUP_VND <= amount_vnd <= MAX_TOPUP_VND):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Số tiền nạp phải từ 10.000 đ đến 50.000.000 đ.",
@@ -76,7 +76,7 @@ async def topup_user_wallet(
             )
         ).scalar_one_or_none()
         if wallet is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="API_UNAVAILABLE",
                 message="Không tìm thấy ví đang hoạt động.",

@@ -82,6 +82,7 @@ class QuerySlots(_StrictBase):
         "CAPABILITY_HELP",
         "SPENDING_SUMMARY",
         "BILL_COMPARISON",
+        "OPEN_ANALYSIS",
     ]
     transactionRef: TxRefText | None = None
 
@@ -284,11 +285,46 @@ class SpendingPlanProposal(_StrictBase):
         return self
 
 
+class SetAutopaySlots(_StrictBase):
+    billType: Literal["ELECTRICITY"] = "ELECTRICITY"
+    maxAmountVnd: Annotated[int, Field(ge=1)] | None = None
+    amountAmbiguous: bool | None = None
+
+
+class SetAutopayProposal(_StrictBase):
+    """Tiered Autonomy (30/11): proposal of standing-mandate terms only, never a grant."""
+
+    intent: Literal["SET_AUTOPAY"]
+    status: Literal["READY_FOR_SETUP", "NEED_CLARIFICATION"]
+    slots: SetAutopaySlots
+    missingFields: Annotated[list[Literal["maxAmountVnd"]], Field(max_length=1)]
+    clarifyingQuestion: QuestionText | None
+
+    @model_validator(mode="after")
+    def validate_autopay(self) -> Self:
+        if self.slots.maxAmountVnd is not None and not _is_strict_positive_int(
+            self.slots.maxAmountVnd
+        ):
+            raise ValueError("maxAmountVnd must be strict positive int")
+        if self.status == "READY_FOR_SETUP":
+            if (
+                self.slots.maxAmountVnd is None
+                or self.slots.amountAmbiguous is True
+                or self.missingFields
+                or self.clarifyingQuestion is not None
+            ):
+                raise ValueError("READY_FOR_SETUP requires an explicit maxAmountVnd")
+        elif not self.missingFields or self.clarifyingQuestion is None:
+            raise ValueError("NEED_CLARIFICATION SET_AUTOPAY requires missingFields and question")
+        return self
+
+
 AgentProposal = Annotated[
     TransferProposal
     | PayBillProposal
     | CinemaCheckoutProposal
     | SpendingPlanProposal
+    | SetAutopayProposal
     | QueryProposal
     | CancelProposal
     | UnknownProposal,
@@ -319,6 +355,78 @@ class CartSelectionProposal(_StrictBase):
             if self.clarifyingQuestion is None:
                 raise ValueError("NEED_CLARIFICATION cart plan requires clarifyingQuestion")
         return self
+
+
+# --- Tiered Autonomy · Tier 1: bounded read-only analysis loop (Doc 12 §12.2 Nhánh C) ---
+
+SCHEMA_VERSION_ANALYSIS = "p1-analysis-step-v1"
+
+AnalysisToolName = Literal[
+    "get_wallet_summary",
+    "get_spending_summary",
+    "find_bills",
+    "get_transaction_status",
+    "list_autopay_mandates",
+]
+FactRef = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=3,
+        max_length=120,
+        # A bare tool key (no path) is allowed so COUNT can count a list record such as
+        # list_autopay_mandates; every other format still rejects non-scalar values.
+        pattern=r"^[A-Za-z_]+(\.[A-Za-z]+|\[[0-9]\])*$",
+    ),
+]
+
+
+class AnalysisToolCall(_StrictBase):
+    tool: AnalysisToolName
+    period: Literal["CURRENT", "PREVIOUS"] | None = None
+
+    @model_validator(mode="after")
+    def validate_period(self) -> Self:
+        if self.tool == "find_bills" and self.period is None:
+            raise ValueError("find_bills requires period")
+        if self.tool != "find_bills" and self.period is not None:
+            raise ValueError("period only applies to find_bills")
+        return self
+
+
+class AnalysisCallTools(_StrictBase):
+    action: Literal["CALL_TOOLS"]
+    calls: Annotated[list[AnalysisToolCall], Field(min_length=1, max_length=2)]
+
+
+class AnalysisFact(_StrictBase):
+    id: Annotated[str, StringConstraints(pattern=r"^f[1-9][0-9]?$")]
+    ref: FactRef
+    format: Literal["VND", "PERCENT", "TEXT", "DATE", "COUNT"]
+
+
+class AnalysisAnswer(_StrictBase):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+    facts: Annotated[list[AnalysisFact], Field(max_length=12)]
+
+
+class AnalysisFinish(_StrictBase):
+    action: Literal["FINISH"]
+    answer: AnalysisAnswer
+
+
+AnalysisStep = Annotated[AnalysisCallTools | AnalysisFinish, Field(discriminator="action")]
+
+
+def validate_analysis_step_json(raw: str) -> AnalysisCallTools | AnalysisFinish:
+    data = parse_strict_json(raw)
+    adapter: TypeAdapter[AnalysisCallTools | AnalysisFinish] = TypeAdapter(
+        cast(Any, AnalysisStep)
+    )
+    try:
+        return adapter.validate_python(data, strict=True)
+    except ValueError:
+        raise InvalidProposalError("Analysis step failed strict validation") from None
 
 
 def _strip_unsupported_schema_keywords(node: object) -> object:
@@ -382,3 +490,12 @@ def validate_cart_selection_json(raw: str) -> CartSelectionProposal:
         return CartSelectionProposal.model_validate(data)
     except Exception as exc:
         raise InvalidProposalError(f"CartSelectionProposal validation failed: {exc}") from None
+
+
+def get_analysis_step_json_schema() -> dict[str, object]:
+    adapter: TypeAdapter[AnalysisCallTools | AnalysisFinish] = TypeAdapter(
+        cast(Any, AnalysisStep)
+    )
+    cleaned = _strip_unsupported_schema_keywords(adapter.json_schema())
+    assert isinstance(cleaned, dict)
+    return cleaned

@@ -43,7 +43,9 @@ class PendingDialogueState:
 
 @dataclass(frozen=True, slots=True)
 class AgentTurnResult:
-    outcome: Literal["DRAFT_READY", "NEEDS_CLARIFICATION", "ANSWERED", "DECLINED"]
+    outcome: Literal[
+        "DRAFT_READY", "NEEDS_CLARIFICATION", "ANSWERED", "DECLINED", "AUTOPAY_SETUP_READY"
+    ]
     answer: str
     draft_id: UUID | None = None
     draft_version: int | None = None
@@ -56,3 +58,6 @@ class AgentTurnResult:
     tools_called: list[str] = field(default_factory=list)
     provenance_tags: list[str] = field(default_factory=list)
     untrusted_quarantined: bool = False
+    autonomy_tier: Literal["FIXED_PIPELINE", "READ_LOOP"] = "FIXED_PIPELINE"
+    agent_steps: list[dict[str, object]] = field(default_factory=list)
+    autopay_proposal: dict[str, object] | None = None

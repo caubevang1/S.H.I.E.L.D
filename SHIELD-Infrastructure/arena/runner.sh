@@ -5,7 +5,7 @@ db() {
     PGPASSWORD=$(cat /run/secrets/runtime_password) \
     PGCONNECT_TIMEOUT=3 PGOPTIONS="-c statement_timeout=5000" \
         psql -X -qAt --no-password -v ON_ERROR_STOP=1 \
-        -h db -U arena_runner -d trustpay_arena_m007 "$@"
+        -h db -U arena_runner -d shield_arena_m007 "$@"
 }
 
 case "$#:${1:-}:${2:-}" in

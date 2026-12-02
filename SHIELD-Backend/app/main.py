@@ -12,14 +12,16 @@ from app.api.health import router as health_router
 from app.api.v1.router import router as api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.database import build_async_engine, build_session_factory
-from app.core.errors import TrustPayError
-from app.core.middleware import TrustPaySecurityMiddleware, build_error_json
+from app.core.errors import ShieldError
+from app.core.middleware import ShieldSecurityMiddleware, build_error_json
 from app.modules.agent.providers.gemini import GeminiAsyncAdapter
 from app.modules.agent.providers.mock import MockLLMAdapter
+from app.modules.agent.providers.openai import OpenAIAsyncAdapter
 from app.modules.identity.security import SlidingWindowRateLimiter
 from app.modules.speech.providers.azure_tts import AzureTTSAdapter
 from app.modules.speech.providers.gemini_stt import GeminiSTTAdapter
 from app.modules.speech.providers.mock import MockSTTAdapter, MockTTSAdapter
+from app.modules.speech.providers.openai_stt import OpenAISTTAdapter
 
 
 def create_app(
@@ -58,22 +60,40 @@ def create_app(
                 resolved_settings.gemini_thinking_level
                 or resolved_settings.gemini_stt_thinking_level
             )
+            use_openai = resolved_settings.ai_provider == "openai"
             if getattr(app.state, "llm_adapter", None) is None:
-                app.state.llm_adapter = GeminiAsyncAdapter(
-                    model_id=resolved_settings.gemini_llm_model,
-                    api_key=resolved_settings.gemini_api_key,
-                    thinking_level=llm_thinking,
-                    client=provider_http_client,
-                    semaphore=provider_semaphore,
-                )
+                if use_openai:
+                    app.state.llm_adapter = OpenAIAsyncAdapter(
+                        model_id=resolved_settings.openai_llm_model,
+                        api_key=resolved_settings.openai_api_key,
+                        reasoning_effort=resolved_settings.openai_reasoning_effort,
+                        client=provider_http_client,
+                        semaphore=provider_semaphore,
+                    )
+                else:
+                    app.state.llm_adapter = GeminiAsyncAdapter(
+                        model_id=resolved_settings.gemini_llm_model,
+                        api_key=resolved_settings.gemini_api_key,
+                        thinking_level=llm_thinking,
+                        client=provider_http_client,
+                        semaphore=provider_semaphore,
+                    )
             if getattr(app.state, "stt_adapter", None) is None:
-                app.state.stt_adapter = GeminiSTTAdapter(
-                    model_id=resolved_settings.gemini_stt_model,
-                    api_key=resolved_settings.gemini_api_key,
-                    thinking_level=stt_thinking,
-                    client=provider_http_client,
-                    semaphore=provider_semaphore,
-                )
+                if use_openai:
+                    app.state.stt_adapter = OpenAISTTAdapter(
+                        model_id=resolved_settings.openai_stt_model,
+                        api_key=resolved_settings.openai_api_key,
+                        client=provider_http_client,
+                        semaphore=provider_semaphore,
+                    )
+                else:
+                    app.state.stt_adapter = GeminiSTTAdapter(
+                        model_id=resolved_settings.gemini_stt_model,
+                        api_key=resolved_settings.gemini_api_key,
+                        thinking_level=stt_thinking,
+                        client=provider_http_client,
+                        semaphore=provider_semaphore,
+                    )
             if getattr(app.state, "tts_adapter", None) is None:
                 app.state.tts_adapter = AzureTTSAdapter(
                     api_key=resolved_settings.azure_speech_key,
@@ -101,7 +121,7 @@ def create_app(
     openapi_url = "/openapi.json" if resolved_settings.expose_openapi else None
 
     app = FastAPI(
-        title="TrustPay AI & AgentShield API",
+        title="S.H.I.E.L.D & AgentShield API",
         version="0.1.0",
         docs_url=docs_url,
         redoc_url=redoc_url,
@@ -109,10 +129,10 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings = resolved_settings
-    app.add_middleware(TrustPaySecurityMiddleware, settings=resolved_settings)
+    app.add_middleware(ShieldSecurityMiddleware, settings=resolved_settings)
 
-    @app.exception_handler(TrustPayError)
-    async def handle_trustpay_error(request: Request, exc: TrustPayError) -> JSONResponse:
+    @app.exception_handler(ShieldError)
+    async def handle_shield_error(request: Request, exc: ShieldError) -> JSONResponse:
         request_id = getattr(request.state, "request_id", "00000000-0000-4000-8000-000000000000")
         return build_error_json(
             request_id=request_id,

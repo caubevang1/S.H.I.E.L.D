@@ -5,7 +5,7 @@ import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { trustPayClient } from "@/lib/api/client";
+import { shieldClient } from "@/lib/api/client";
 
 export function SignOut() {
   const router = useRouter();
@@ -20,7 +20,7 @@ export function SignOut() {
     setPending(true);
     setError(null);
     try {
-      await trustPayClient.logout();
+      await shieldClient.logout();
       await queryClient.cancelQueries();
       queryClient.clear();
       router.replace("/login");

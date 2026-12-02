@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { trustPayClient } from "@/lib/api/client";
-import { TrustPayApiError } from "@/lib/api/errors";
+import { shieldClient } from "@/lib/api/client";
+import { ShieldApiError } from "@/lib/api/errors";
 
 export type VoiceUiState =
   | "IDLE"
@@ -241,7 +241,7 @@ export function useAssistantVoice(setComposerText: (text: string) => void) {
         const controller = new AbortController();
         sttAbortRef.current = controller;
         try {
-          const stt = await trustPayClient.transcribeAudio(blob, controller.signal);
+          const stt = await shieldClient.transcribeAudio(blob, controller.signal);
           if (!isMountedRef.current || capturedRevision !== voiceRevisionRef.current) {
             return;
           }
@@ -255,7 +255,7 @@ export function useAssistantVoice(setComposerText: (text: string) => void) {
           if (!isMountedRef.current || capturedRevision !== voiceRevisionRef.current) {
             return;
           }
-          if (err instanceof TrustPayApiError && err.code === "STT_QUOTA_EXHAUSTED") {
+          if (err instanceof ShieldApiError && err.code === "STT_QUOTA_EXHAUSTED") {
             setSttRetryAt(err.retryAfter ? Date.now() + err.retryAfter * 1_000 : Infinity);
           }
           setVoiceState("ERROR");
@@ -331,7 +331,7 @@ export function useAssistantVoice(setComposerText: (text: string) => void) {
       setVoiceState("SPEAKING");
       setSpeakingResponseId(responseId);
       setVoiceError(null);
-      const mp3Blob = await trustPayClient.synthesizeSpeech(responseId, controller.signal);
+      const mp3Blob = await shieldClient.synthesizeSpeech(responseId, controller.signal);
       if (
         !isMountedRef.current ||
         controller.signal.aborted ||

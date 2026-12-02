@@ -30,8 +30,8 @@ FORBIDDEN_AGENT_CONFIG_NAMES = (
 )
 
 FORBIDDEN_APP_TERMS = (
-    "TrustPay-Arena",
-    "trustpay_arena",
+    "SHIELD-Arena",
+    "shield_arena",
     "shield_off",
     "SHIELD_OFF",
     "/arena/runs",
@@ -177,6 +177,9 @@ def test_public_app_route_inventory_has_no_bypass_or_arena_routes() -> None:
         ("GET", "/api/v1/transactions/{transaction_id}"),
         ("GET", "/api/v1/transactions"),
         ("GET", "/api/v1/security/events"),
+        ("GET", "/api/v1/autopay-mandates"),
+        ("POST", "/api/v1/autopay-mandates"),
+        ("POST", "/api/v1/autopay-mandates/{standing_mandate_id}/revoke"),
     }
 
     app = create_app(
@@ -203,3 +206,26 @@ def test_public_app_route_inventory_has_no_bypass_or_arena_routes() -> None:
         lower = path.lower()
         for banned in ("arena", "shield", "reconcil", "admin", "debug", "override", "docs"):
             assert banned not in lower, f"Forbidden route path found: {path}"
+
+
+def test_autopay_execution_is_reachable_only_from_conversation_and_autopay_api() -> None:
+    """Tiered Autonomy (T-22): PIN-less execution has exactly two sanctioned callers."""
+    allowed = {
+        APP_DIR / "modules" / "conversation" / "service.py",
+        APP_DIR / "api" / "v1" / "autopay.py",
+        APP_DIR / "modules" / "transaction" / "autopay_service.py",
+        APP_DIR / "modules" / "identity" / "service.py",
+    }
+    for path in APP_DIR.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if "autopay_service" in text or "try_execute_within_standing_mandate" in text:
+            assert path in allowed, f"Unexpected autopay_service reference in {path}"
+    conv = (APP_DIR / "modules" / "conversation" / "service.py").read_text(encoding="utf-8")
+    assert "try_execute_within_standing_mandate" in conv
+    api = (APP_DIR / "api" / "v1" / "autopay.py").read_text(encoding="utf-8")
+    assert "try_execute_within_standing_mandate" not in api
+    identity = (APP_DIR / "modules" / "identity" / "service.py").read_text(encoding="utf-8")
+    assert "try_execute_within_standing_mandate" not in identity
+    for path in (APP_DIR / "modules" / "agent").rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert "standing_mandate" not in text.replace("list_autopay_mandates", ""), path

@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.agent.prompts import STT_PROMPT
 from app.modules.agent.providers.gemini import build_thinking_config
 
@@ -115,7 +115,7 @@ class GeminiSTTAdapter:
                 else:
                     resp = await _call(timeout_seconds)
         except (TimeoutError, httpx.TimeoutException):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_TIMEOUT",
                 message=(
@@ -124,14 +124,14 @@ class GeminiSTTAdapter:
                 ),
             ) from None
         except httpx.HTTPError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Dịch vụ nhận dạng giọng nói tạm thời không khả dụng.",
             ) from None
 
         if resp.status_code != 200 or len(resp.content) > _MAX_STT_RESPONSE_BYTES:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Dịch vụ nhận dạng giọng nói tạm thời không khả dụng.",
@@ -162,7 +162,7 @@ class GeminiSTTAdapter:
                 raise ValueError("Invalid STT JSON shape")
             return parsed["transcript"]
         except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Phản hồi nhận dạng giọng nói không đúng định dạng.",

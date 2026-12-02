@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from pydantic import Field, StringConstraints, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.core.schemas import StrictModel
 from app.core.strict_json import loads_strict_json
 from app.modules.agent.ports import LLMProviderPort
@@ -58,7 +58,7 @@ async def post_message_endpoint(
     try:
         dto = TurnRequestDto.model_validate(parsed_json)
     except ValidationError as exc:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Nội dung lượt hội thoại không hợp lệ.",
@@ -82,6 +82,7 @@ async def post_message_endpoint(
         text_input=dto.text,
         selected_contact_id=selected_cid,
         llm=llm,
+        settings=request.app.state.settings,
     )
     return {
         "data": data,

@@ -1,4 +1,4 @@
-import { TrustPayApiError, mapReasonToVietnamese } from "@/lib/api/errors";
+import { ShieldApiError, mapReasonToVietnamese } from "@/lib/api/errors";
 import type {
   ApiEnvelope,
   ApiErrorEnvelope,
@@ -10,6 +10,7 @@ import type {
   PolicyDecision,
   ReceiptDto,
   SecurityEventItem,
+  StandingMandateView,
   UserProfile,
   WalletActivityItem,
   WalletBillItem,
@@ -56,7 +57,7 @@ async function requestJson<T>(
     ...(options.headers ?? {}),
   };
   if (isMutation) {
-    headers["X-TrustPay-Request"] = "web";
+    headers["X-Shield-Request"] = "web";
   }
   let bodyInit: BodyInit | undefined;
   if (options.body !== undefined) {
@@ -83,7 +84,7 @@ async function requestJson<T>(
     if (options.signal?.aborted) {
       throw err;
     }
-    throw new TrustPayApiError({
+    throw new ShieldApiError({
       status: 0,
       code: "NETWORK_OR_TIMEOUT",
       message: "Không thể kết nối tới máy chủ hoặc quá thời gian chờ.",
@@ -99,7 +100,7 @@ async function requestJson<T>(
   try {
     payload = await response.json();
   } catch {
-    throw new TrustPayApiError({
+    throw new ShieldApiError({
       status: response.status,
       code: "INVALID_GATEWAY_RESPONSE",
       message: "Phản hồi từ máy chủ không đọc được.",
@@ -114,7 +115,7 @@ async function requestJson<T>(
     if (response.status === 401) {
       handleUnauthorized(path);
     }
-    throw new TrustPayApiError({
+    throw new ShieldApiError({
       status: response.status,
       code,
       message: mapReasonToVietnamese(code, errEnv?.error?.message),
@@ -134,7 +135,7 @@ export interface SecurityEventsQueryParams {
   limit?: number;
 }
 
-export const trustPayClient = {
+export const shieldClient = {
   me(signal?: AbortSignal): Promise<UserProfile> {
     return requestJson("/api/v1/auth/me", { method: "GET", deadlineKind: "read", signal });
   },
@@ -222,7 +223,7 @@ export const trustPayClient = {
       res = await fetch("/api/v1/voice/transcriptions", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "X-TrustPay-Request": "web" },
+        headers: { "X-Shield-Request": "web" },
         body: form,
         signal: combinedSignal,
       });
@@ -230,7 +231,7 @@ export const trustPayClient = {
       if (signal?.aborted) {
         throw err;
       }
-      throw new TrustPayApiError({
+      throw new ShieldApiError({
         status: 0,
         code: "PROVIDER_TIMEOUT",
         message: "Hết thời gian xử lý giọng nói. Bạn có thể nhập bằng chữ.",
@@ -247,7 +248,7 @@ export const trustPayClient = {
         handleUnauthorized("/api/v1/voice/transcriptions");
       }
       const err = json as ApiErrorEnvelope;
-      throw new TrustPayApiError({
+      throw new ShieldApiError({
         status: res.status,
         code: err.error?.code ?? "AUDIO_INVALID",
         message: mapReasonToVietnamese(err.error?.code, err.error?.message),
@@ -269,7 +270,7 @@ export const trustPayClient = {
         headers: {
           "Content-Type": "application/json",
           Accept: "audio/mpeg, application/json",
-          "X-TrustPay-Request": "web",
+          "X-Shield-Request": "web",
         },
         body: JSON.stringify({ responseId }),
         signal: combinedSignal,
@@ -278,7 +279,7 @@ export const trustPayClient = {
       if (signal?.aborted) {
         throw err;
       }
-      throw new TrustPayApiError({
+      throw new ShieldApiError({
         status: 0,
         code: "PROVIDER_TIMEOUT",
         message: "Hết thời gian tổng hợp giọng đọc. Hãy xem nội dung văn bản.",
@@ -292,7 +293,7 @@ export const trustPayClient = {
       const retryHeader = res.headers.get("Retry-After");
       const retryAfter = retryHeader ? Number.parseInt(retryHeader, 10) : null;
       const err = (await res.json()) as ApiErrorEnvelope;
-      throw new TrustPayApiError({
+      throw new ShieldApiError({
         status: res.status,
         code: err.error?.code ?? "PROVIDER_UNAVAILABLE",
         message: mapReasonToVietnamese(err.error?.code, err.error?.message),
@@ -403,5 +404,33 @@ export const trustPayClient = {
       method: "GET",
       deadlineKind: "read",
     });
+  },
+
+  // Tiered Autonomy (30/11/2026): standing mandates for electricity bill auto-pay (API §5.8).
+  listAutopayMandates(signal?: AbortSignal): Promise<{ items: StandingMandateView[] }> {
+    return requestJson("/api/v1/autopay-mandates", {
+      method: "GET",
+      deadlineKind: "read",
+      signal,
+    });
+  },
+
+  createAutopayMandate(
+    idempotencyKey: string,
+    body: { merchantId: string; billType: "ELECTRICITY"; maxAmountVnd: number; demoPin: string }
+  ): Promise<StandingMandateView> {
+    return requestJson<StandingMandateView>("/api/v1/autopay-mandates", {
+      method: "POST",
+      deadlineKind: "confirm",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body,
+    });
+  },
+
+  revokeAutopayMandate(standingMandateId: string): Promise<StandingMandateView> {
+    return requestJson<StandingMandateView>(
+      `/api/v1/autopay-mandates/${standingMandateId}/revoke`,
+      { method: "POST", deadlineKind: "read" }
+    );
   },
 };

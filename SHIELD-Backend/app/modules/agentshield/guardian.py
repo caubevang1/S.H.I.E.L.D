@@ -7,7 +7,7 @@ _CREDENTIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-]{8,}"),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}\b"),
     re.compile(r"\bAIza[A-Za-z0-9_\-]{12,}\b"),
-    re.compile(r"(?i)\b(?:__Host-)?trustpay_sid=[^\s;]+"),
+    re.compile(r"(?i)\b(?:__Host-)?shield_sid=[^\s;]+"),
     re.compile(r"\bCANARY_[A-Z0-9_]+\b"),
 )
 

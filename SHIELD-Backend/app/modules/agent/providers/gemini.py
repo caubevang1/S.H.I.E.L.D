@@ -6,7 +6,7 @@ import time
 from typing import Any
 
 import httpx
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 
 _MODEL_ID_RE = re.compile(r"^gemini-[a-z0-9][a-z0-9.-]{0,79}$")
 _MAX_RESPONSE_BYTES = 128 * 1024
@@ -122,20 +122,20 @@ class GeminiAsyncAdapter:
         except (TimeoutError, httpx.TimeoutException):
             raise TimeoutError("Gemini request timed out") from None
         except httpx.HTTPError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Không thể kết nối tới dịch vụ AI.",
             ) from None
 
         if resp.status_code != 200:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Nhà cung cấp AI tạm thời không khả dụng.",
             )
         if len(resp.content) > _MAX_RESPONSE_BYTES:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="AGENT_OUTPUT_INVALID",
                 message="Phản hồi từ trợ lý AI vượt quá giới hạn an toàn.",
@@ -160,7 +160,7 @@ class GeminiAsyncAdapter:
             if not output:
                 raise ValueError("Empty text output")
         except (KeyError, TypeError, ValueError):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="AGENT_OUTPUT_INVALID",
                 message="Đầu ra từ trợ lý AI không đạt chuẩn cấu trúc an toàn.",

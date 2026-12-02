@@ -124,7 +124,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
         credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
-          "X-TrustPay-Request": "web",
+          "X-Shield-Request": "web",
           "Idempotency-Key": crypto.randomUUID(),
         },
         body: JSON.stringify({ expectedVersion: 1, demoPin: "246810" }),
@@ -315,7 +315,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
       await startDemoAndOpenAssistant(pageB);
 
       const cookiesA = await contextA.cookies();
-      const oldCookieA = cookiesA.find((c) => c.name === "__Host-trustpay_sid")?.value;
+      const oldCookieA = cookiesA.find((c) => c.name === "__Host-shield_sid")?.value;
       expect(oldCookieA).toBeTruthy();
 
       const msgPromiseA = pageA.waitForResponse(
@@ -385,7 +385,7 @@ test.describe("M3 AgentShield Hardening E2E (Live API + PG16 + Mock Provider)", 
 
       // Old cookie from Context A is now 401 AUTH_REQUIRED
       const staleRes = await request.get("/api/v1/wallet", {
-        headers: { Cookie: `__Host-trustpay_sid=${oldCookieA!}` },
+        headers: { Cookie: `__Host-shield_sid=${oldCookieA!}` },
       });
       expect(staleRes.status()).toBe(401);
       expect(((await staleRes.json()) as { error: { code: string } }).error.code).toBe(

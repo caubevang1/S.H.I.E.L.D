@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     auth,
+    autopay,
     contacts,
     conversations,
     demo,
@@ -22,3 +23,4 @@ router.include_router(voice.router)
 router.include_router(drafts.router)
 router.include_router(transactions.router)
 router.include_router(security.router)
+router.include_router(autopay.router)

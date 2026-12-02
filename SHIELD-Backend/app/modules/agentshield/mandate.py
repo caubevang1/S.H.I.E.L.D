@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 
 
 def canonical_json(value: dict[str, Any]) -> str:
@@ -27,7 +27,7 @@ def format_utc_datetime(dt: datetime) -> str:
 def parse_idempotency_key_digest(raw_key: str | None) -> bytes:
     """Validate canonical lowercase UUIDv4 Idempotency-Key and return its 32-byte SHA-256 digest."""
     if not raw_key:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Thiếu header Idempotency-Key.",
@@ -36,14 +36,14 @@ def parse_idempotency_key_digest(raw_key: str | None) -> bytes:
     try:
         parsed = UUID(raw_key)
     except (ValueError, TypeError, AttributeError):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Idempotency-Key phải là UUID v4 chuẩn chữ thường.",
             details=[SafeErrorDetail(field="Idempotency-Key", issue="INVALID_UUID_V4")],
         ) from None
     if parsed.version != 4 or str(parsed) != raw_key:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Idempotency-Key phải là UUID v4 chuẩn chữ thường.",
@@ -133,7 +133,7 @@ def verify_mandate_mac(
 
 
 def _cursor_key(signing_key: str) -> bytes:
-    return hmac.digest(signing_key.encode("utf-8"), b"trustpay-cursor-key-v1", "sha256")
+    return hmac.digest(signing_key.encode("utf-8"), b"shield-cursor-key-v1", "sha256")
 
 
 def encode_signed_cursor(
@@ -159,7 +159,7 @@ def encode_signed_cursor(
     sig = base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
     token = f"{envelope}.{sig}"
     if len(token) > 1024:
-        raise TrustPayError(status_code=500, code="INTERNAL_ERROR", message="Cursor vượt giới hạn.")
+        raise ShieldError(status_code=500, code="INTERNAL_ERROR", message="Cursor vượt giới hạn.")
     return token
 
 
@@ -172,7 +172,7 @@ def decode_signed_cursor(
     filters: dict[str, str],
 ) -> tuple[datetime, UUID]:
     if not cursor or len(cursor) > 1024 or "." not in cursor:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_CURSOR",
             message="Con trỏ phân trang không hợp lệ.",
@@ -199,7 +199,7 @@ def decode_signed_cursor(
         row_id = UUID(str(parsed["id"]))
         return ts, row_id
     except Exception:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_CURSOR",
             message="Con trỏ phân trang không hợp lệ hoặc không khớp bộ lọc.",

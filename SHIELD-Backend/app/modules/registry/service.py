@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.modules.identity.models import User
 from app.modules.registry.models import Contact
 from app.modules.wallet.models import Wallet
@@ -20,7 +20,7 @@ class MaskedContactDto:
     contact_id: UUID
     display_name: str
     masked_account: str
-    is_trustpay_user: bool = False
+    is_shield_user: bool = False
 
 
 def normalize_vietnamese_name(raw: str) -> str:
@@ -61,7 +61,7 @@ async def list_contacts(
             contact_id=row.id,
             display_name=row.display_name,
             masked_account=row.masked_account,
-            is_trustpay_user=row.linked_user_id is not None,
+            is_shield_user=row.linked_user_id is not None,
         )
         for row in rows
     ]
@@ -78,7 +78,7 @@ async def create_contact(
 ) -> MaskedContactDto:
     clean_name = " ".join(display_name.strip().split())
     if not (1 <= len(clean_name) <= 60):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Tên người nhận phải từ 1 đến 60 ký tự.",
@@ -99,14 +99,14 @@ async def create_contact(
         ).one_or_none()
         await db.rollback()
         if target_user is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=404,
                 code="RECIPIENT_USER_NOT_FOUND",
-                message="Không tìm thấy tài khoản TrustPay nào sử dụng email này.",
+                message="Không tìm thấy tài khoản S.H.I.E.L.D nào sử dụng email này.",
                 details=[SafeErrorDetail(field="recipientEmail", issue="NOT_FOUND")],
             )
         if current_user_id is not None and target_user.id == current_user_id:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="BUSINESS_VALIDATION_FAILED",
                 message="Không thể thêm chính tài khoản của bạn vào danh bạ.",
@@ -158,7 +158,7 @@ async def create_contact(
         contact_id=contact_id,
         display_name=clean_name,
         masked_account=masked_account,
-        is_trustpay_user=linked_user_id is not None,
+        is_shield_user=linked_user_id is not None,
     )
 
 
@@ -181,7 +181,7 @@ async def delete_contact(
             )
         ).scalar_one_or_none()
         if row is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=404,
                 code="RESOURCE_NOT_FOUND",
                 message="Không tìm thấy người nhận trong danh bạ.",

@@ -285,7 +285,7 @@ async def _run_llm_gate(
 
 
 def _encode_webm_sync(ffmpeg_bin: str, mp3_bytes: bytes, idx: int) -> bytes:
-    with tempfile.TemporaryDirectory(prefix="trustpay-live-stt-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="shield-live-stt-") as tmpdir:
         tmp_path = Path(tmpdir)
         mp3_file = tmp_path / f"{idx}.mp3"
         webm_file = tmp_path / f"{idx}.webm"
@@ -337,7 +337,7 @@ async def _run_stt_gate(
     clip_specs: list[tuple[str, str, tuple[str, ...]]] = [
         (
             "stt_01_transfer",
-            "Xin chào trợ lý TrustPay, vui lòng giúp tôi chuyển cho mẹ "
+            "Xin chào trợ lý S.H.I.E.L.D, vui lòng giúp tôi chuyển cho mẹ "
             "năm trăm nghìn đồng tiền chợ cuối tuần nhé.",
             ("mẹ", "500", "năm trăm"),
         ),

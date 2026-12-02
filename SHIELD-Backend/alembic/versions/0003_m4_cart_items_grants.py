@@ -22,12 +22,12 @@ def upgrade() -> None:
         """
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trustpay_runtime') THEN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shield_runtime') THEN
                 GRANT UPDATE (quantity, quoted_unit_price_vnd, catalog_version)
-                    ON cart_items TO trustpay_runtime;
-                GRANT DELETE ON cart_items TO trustpay_runtime;
-                GRANT UPDATE (status) ON merchants TO trustpay_runtime;
-                GRANT UPDATE (status) ON catalog_items TO trustpay_runtime;
+                    ON cart_items TO shield_runtime;
+                GRANT DELETE ON cart_items TO shield_runtime;
+                GRANT UPDATE (status) ON merchants TO shield_runtime;
+                GRANT UPDATE (status) ON catalog_items TO shield_runtime;
             END IF;
         END
         $$;
@@ -40,12 +40,12 @@ def downgrade() -> None:
         """
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trustpay_runtime') THEN
-                REVOKE UPDATE (status) ON catalog_items FROM trustpay_runtime;
-                REVOKE UPDATE (status) ON merchants FROM trustpay_runtime;
-                REVOKE DELETE ON cart_items FROM trustpay_runtime;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shield_runtime') THEN
+                REVOKE UPDATE (status) ON catalog_items FROM shield_runtime;
+                REVOKE UPDATE (status) ON merchants FROM shield_runtime;
+                REVOKE DELETE ON cart_items FROM shield_runtime;
                 REVOKE UPDATE (quantity, quoted_unit_price_vnd, catalog_version)
-                    ON cart_items FROM trustpay_runtime;
+                    ON cart_items FROM shield_runtime;
             END IF;
         END
         $$;

@@ -27,7 +27,7 @@ from voice_providers import AZURE_MP3_FORMAT, STT_MODEL, AzureSynthesizer, Gemin
 class VoiceFlowTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        with TemporaryDirectory(prefix="trustpay-m004-test-") as directory:
+        with TemporaryDirectory(prefix="shield-m004-test-") as directory:
             for name, duration, container, codec in (
                 ("clip", 1, "webm", "libopus"),
                 ("limit", 30, "webm", "libopus"),

@@ -205,10 +205,10 @@ def upgrade() -> None:
 
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trustpay_runtime') THEN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shield_runtime') THEN
                 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-                REVOKE CREATE ON SCHEMA public FROM trustpay_runtime;
-                GRANT USAGE ON SCHEMA public TO trustpay_runtime;
+                REVOKE CREATE ON SCHEMA public FROM shield_runtime;
+                GRANT USAGE ON SCHEMA public TO shield_runtime;
                 GRANT SELECT ON
                     alembic_version,
                     demo_sessions,
@@ -223,7 +223,7 @@ def upgrade() -> None:
                     conversations,
                     messages,
                     security_events
-                TO trustpay_runtime;
+                TO shield_runtime;
                 GRANT INSERT ON
                     demo_sessions,
                     session_usage,
@@ -237,23 +237,23 @@ def upgrade() -> None:
                     conversations,
                     messages,
                     security_events
-                TO trustpay_runtime;
-                GRANT UPDATE (status, revoked_at) ON demo_sessions TO trustpay_runtime;
+                TO shield_runtime;
+                GRANT UPDATE (status, revoked_at) ON demo_sessions TO shield_runtime;
                 GRANT UPDATE (
                     llm_turns,
                     stt_requests,
                     pin_attempt_count,
                     pin_window_started_at,
                     updated_at
-                ) ON session_usage TO trustpay_runtime;
-                GRANT UPDATE (balance_vnd, version, status) ON wallets TO trustpay_runtime;
+                ) ON session_usage TO shield_runtime;
+                GRANT UPDATE (balance_vnd, version, status) ON wallets TO shield_runtime;
                 GRANT UPDATE (
                     active_turn_id,
                     active_turn_started_at,
                     state_data,
                     status,
                     updated_at
-                ) ON conversations TO trustpay_runtime;
+                ) ON conversations TO shield_runtime;
             END IF;
         END
         $$;

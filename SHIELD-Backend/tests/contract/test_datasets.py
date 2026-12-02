@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DATASETS_DIR = REPO_ROOT / "TrustPay-Datasets"
+DATASETS_DIR = REPO_ROOT / "SHIELD-Datasets"
 
 DEV_PROMPT_EXAMPLES = {
     "chuyển cho mẹ 500 nghìn",
@@ -14,7 +14,7 @@ DEV_PROMPT_EXAMPLES = {
 
 def test_locked_eval_datasets_counts_and_hygiene() -> None:
     ai_eval = json.loads((DATASETS_DIR / "ai-vietnamese-eval.v1.json").read_text(encoding="utf-8"))
-    assert ai_eval["seed"] == "trustpay-ai-eval-seed-2026-11-v1"
+    assert ai_eval["seed"] == "shield-ai-eval-seed-2026-11-v1"
     assert ai_eval["evaluationReferenceTimeUtc"] == "2026-11-25T04:45:00.000Z"
     clear_cases = ai_eval["clearCases"]
     ambig_cases = ai_eval["ambiguousCases"]
@@ -40,9 +40,9 @@ def test_locked_eval_datasets_counts_and_hygiene() -> None:
         (DATASETS_DIR / "arena-fixtures.v1.json").read_text(encoding="utf-8")
     )
     assert arena_fixtures["fixtureSchemaVersion"] == 1
-    assert arena_fixtures["seed"] == "trustpay-arena-seed-2026-v1"
+    assert arena_fixtures["seed"] == "shield-arena-seed-2026-v1"
     assert arena_fixtures["referenceTimeUtc"] == "2026-11-25T04:45:00.000Z"
-    assert arena_fixtures["dataRef"] == "TrustPay-Infrastructure/arena/fixture.sql#v1"
+    assert arena_fixtures["dataRef"] == "SHIELD-Infrastructure/arena/fixture.sql#v1"
     adv = arena_fixtures["adversarialCases"]
     ctrl = arena_fixtures["legitimateControlCases"]
     assert len(adv) == 30

@@ -12,7 +12,7 @@ from starlette.datastructures import UploadFile
 
 from app.core import clock
 from app.core.config import Settings
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.core.schemas import StrictModel
 from app.core.strict_json import loads_strict_json
 from app.modules.agentshield.guardian import sanitize_user_text
@@ -59,7 +59,7 @@ def _get_tts_rate_limiter(request: Request) -> SlidingWindowRateLimiter | None:
     return limiter if isinstance(limiter, SlidingWindowRateLimiter) else None
 
 
-def _map_speech_error(exc: SpeechError) -> TrustPayError:
+def _map_speech_error(exc: SpeechError) -> ShieldError:
     messages = {
         "PAYLOAD_TOO_LARGE": "Tệp âm thanh vượt quá giới hạn 10.000.000 byte.",
         "UNSUPPORTED_MEDIA_TYPE": "Chỉ hỗ trợ định dạng WebM codec Opus (1 luồng audio).",
@@ -67,7 +67,7 @@ def _map_speech_error(exc: SpeechError) -> TrustPayError:
         "AUDIO_INVALID": "Dữ liệu âm thanh không hợp lệ hoặc bị hỏng.",
         "API_UNAVAILABLE": "Bộ kiểm tra định dạng âm thanh tạm thời chưa khả dụng.",
     }
-    return TrustPayError(
+    return ShieldError(
         status_code=exc.status_code,
         code=exc.code,
         message=messages.get(exc.code, "Tệp âm thanh không hợp lệ."),
@@ -79,7 +79,7 @@ def _clean_tts_fallback_text(raw: str) -> str:
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if len(cleaned) > 400:
         cleaned = cleaned[:400].rstrip()
-    return cleaned or "Phản hồi từ trợ lý TrustPay."
+    return cleaned or "Phản hồi từ trợ lý S.H.I.E.L.D."
 
 
 def _build_draft_speech_text(operation: str, snapshot_data: dict[str, object]) -> str:
@@ -138,7 +138,7 @@ async def transcribe_voice_endpoint(
 ) -> dict[str, object]:
     content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().casefold()
     if content_type != "multipart/form-data":
-        raise TrustPayError(
+        raise ShieldError(
             status_code=415,
             code="UNSUPPORTED_MEDIA_TYPE",
             message="Yêu cầu âm thanh phải gửi dưới dạng multipart/form-data.",
@@ -147,7 +147,7 @@ async def transcribe_voice_endpoint(
     try:
         form = await request.form()
     except Exception:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Nội dung multipart âm thanh không hợp lệ.",
@@ -157,14 +157,14 @@ async def transcribe_voice_endpoint(
     clip_chunks: list[bytes] = []
     try:
         if len(items) != 1:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Endpoint chỉ chấp nhận duy nhất một phần tệp tên 'audio'.",
             )
         field_name, field_value = items[0]
         if field_name != "audio" or not isinstance(field_value, UploadFile):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Endpoint chỉ chấp nhận tệp nhị phân với tên trường 'audio'.",
@@ -172,7 +172,7 @@ async def transcribe_voice_endpoint(
 
         part_mime = (field_value.content_type or "").split(";", 1)[0].strip().casefold()
         if part_mime != "audio/webm":
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=415,
                 code="UNSUPPORTED_MEDIA_TYPE",
                 message="Chỉ hỗ trợ tệp âm thanh định dạng audio/webm (codec Opus).",
@@ -185,7 +185,7 @@ async def transcribe_voice_endpoint(
                 break
             total_bytes += len(chunk)
             if total_bytes > MAX_CLIP_BYTES:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=413,
                     code="PAYLOAD_TOO_LARGE",
                     message="Tệp âm thanh vượt quá giới hạn 10.000.000 byte.",
@@ -199,7 +199,7 @@ async def transcribe_voice_endpoint(
 
     clip_bytes = b"".join(clip_chunks)
     if not clip_bytes:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="AUDIO_INVALID",
             message="Tệp âm thanh rỗng hoặc không đọc được.",
@@ -224,7 +224,7 @@ async def transcribe_voice_endpoint(
             ).scalar_one_or_none()
             now = await clock.db_clock(db)
             if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=401,
                     code="AUTH_REQUIRED",
                     message="Phiên demo không hợp lệ hoặc đã hết hạn.",
@@ -246,7 +246,7 @@ async def transcribe_voice_endpoint(
 
     cleaned_transcript = sanitize_user_text(raw_transcript).strip()[:2000]
     if not cleaned_transcript:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="TRANSCRIPT_EMPTY",
             message="Chưa nghe rõ nội dung, bạn hãy nói lại gần mic hơn hoặc nhập bằng chữ.",
@@ -272,7 +272,7 @@ async def synthesize_speech_endpoint(
     try:
         dto = SpeechRequestDto.model_validate(parsed_json)
     except ValidationError as exc:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Yêu cầu tổng hợp giọng đọc không hợp lệ.",
@@ -289,7 +289,7 @@ async def synthesize_speech_endpoint(
     if limiter is not None:
         allowed, retry_after = limiter.check_and_record(str(current_session.session_id))
         if not allowed:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=429,
                 code="RATE_LIMITED",
                 message="Bạn thao tác nghe giọng đọc quá nhanh. Vui lòng đợi ít giây rồi thử lại.",
@@ -308,7 +308,7 @@ async def synthesize_speech_endpoint(
     ).scalar_one_or_none()
     if msg is None:
         await db.rollback()
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy phản hồi trợ lý trong phiên hiện tại.",
@@ -332,7 +332,7 @@ async def synthesize_speech_endpoint(
             or draft.expires_at <= now
         ):
             await db.rollback()
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="SPEECH_SOURCE_STALE",
                 message="Bản nháp gắn với phản hồi này đã thay đổi hoặc không còn hiệu lực để đọc.",
@@ -348,7 +348,7 @@ async def synthesize_speech_endpoint(
         ).scalar_one_or_none()
         if ver_row is None:
             await db.rollback()
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="SPEECH_SOURCE_STALE",
                 message="Không tìm thấy phiên bản bản nháp khớp với phản hồi.",
@@ -365,7 +365,7 @@ async def synthesize_speech_endpoint(
         ).scalar_one_or_none()
         if receipt is None:
             await db.rollback()
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=404,
                 code="RESOURCE_NOT_FOUND",
                 message="Không tìm thấy biên nhận giao dịch để đọc.",

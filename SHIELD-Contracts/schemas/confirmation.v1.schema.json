@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://trustpay.local/schemas/confirmation.v1.schema.json",
-  "title": "TrustPay Confirmation & Receipt v1",
+  "$id": "https://shield.local/schemas/confirmation.v1.schema.json",
+  "title": "S.H.I.E.L.D Confirmation & Receipt v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["data", "meta"],
@@ -53,14 +53,14 @@
         "draftVersion": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
         "correlationId": { "$ref": "#/$defs/Uuid" },
         "committedAt": { "$ref": "#/$defs/UtcDateTime" },
-        "source": { "$ref": "https://trustpay.local/schemas/draft.v1.schema.json#/$defs/DraftSource" },
-        "recipient": { "$ref": "https://trustpay.local/schemas/draft.v1.schema.json#/$defs/DraftRecipient" },
+        "source": { "$ref": "https://shield.local/schemas/draft.v1.schema.json#/$defs/DraftSource" },
+        "recipient": { "$ref": "https://shield.local/schemas/draft.v1.schema.json#/$defs/DraftRecipient" },
         "amountVnd": { "type": "integer", "minimum": 1, "maximum": 5000000 },
         "feeVnd": { "type": "integer", "const": 0 },
         "totalVnd": { "type": "integer", "minimum": 1, "maximum": 5000000 },
         "currency": { "type": "string", "const": "VND" },
         "note": { "type": "string", "maxLength": 140 },
-        "operationDetails": { "$ref": "https://trustpay.local/schemas/draft.v1.schema.json#/$defs/OperationDetails" }
+        "operationDetails": { "$ref": "https://shield.local/schemas/draft.v1.schema.json#/$defs/OperationDetails" }
       }
     },
     "ConfirmationResult": {

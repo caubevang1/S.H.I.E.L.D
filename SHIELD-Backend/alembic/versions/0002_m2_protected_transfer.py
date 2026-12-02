@@ -264,7 +264,7 @@ def upgrade() -> None:
 
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trustpay_runtime') THEN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shield_runtime') THEN
                 GRANT SELECT ON
                     transaction_drafts,
                     draft_versions,
@@ -273,7 +273,7 @@ def upgrade() -> None:
                     transactions,
                     ledger_entries,
                     receipts
-                TO trustpay_runtime;
+                TO shield_runtime;
 
                 GRANT INSERT ON
                     transaction_drafts,
@@ -283,14 +283,14 @@ def upgrade() -> None:
                     transactions,
                     ledger_entries,
                     receipts
-                TO trustpay_runtime;
+                TO shield_runtime;
 
-                GRANT UPDATE (status) ON contacts TO trustpay_runtime;
-                GRANT UPDATE (current_version, status) ON transaction_drafts TO trustpay_runtime;
-                GRANT UPDATE (status, reason_code, finalized_at) ON confirmation_requests TO trustpay_runtime;
-                GRANT UPDATE (status, consumed_at) ON mandates TO trustpay_runtime;
-                GRANT UPDATE (status, version, paid_at) ON bills TO trustpay_runtime;
-                GRANT UPDATE (status, version, total_vnd, updated_at) ON carts TO trustpay_runtime;
+                GRANT UPDATE (status) ON contacts TO shield_runtime;
+                GRANT UPDATE (current_version, status) ON transaction_drafts TO shield_runtime;
+                GRANT UPDATE (status, reason_code, finalized_at) ON confirmation_requests TO shield_runtime;
+                GRANT UPDATE (status, consumed_at) ON mandates TO shield_runtime;
+                GRANT UPDATE (status, version, paid_at) ON bills TO shield_runtime;
+                GRANT UPDATE (status, version, total_vnd, updated_at) ON carts TO shield_runtime;
             END IF;
         END
         $$;

@@ -5,7 +5,7 @@ import json
 
 import httpx
 import pytest
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.agent.providers.gemini import GeminiAsyncAdapter
 from app.modules.agent.schemas import get_intent_json_schema
 from app.modules.speech.providers.azure_tts import AzureTTSAdapter
@@ -99,7 +99,7 @@ async def test_gemini_async_adapter_filters_thought_and_maps_errors() -> None:
             api_key="test-gemini-key",
             client=client,
         )
-        with pytest.raises(TrustPayError) as exc:
+        with pytest.raises(ShieldError) as exc:
             await adapter_503.generate_structured(
                 system_prompt="sys",
                 user_payload="hi",
@@ -245,7 +245,7 @@ async def test_live_adapters_single_semaphore_concurrency_timeout_and_permit_rel
                     stt.transcribe_webm_opus(clip_bytes=b"slow", timeout_seconds=1.0)
                 )
                 await asyncio.sleep(0.01)
-                with pytest.raises(TrustPayError) as exc_info:
+                with pytest.raises(ShieldError) as exc_info:
                     await tts.synthesize_mp3(ssml_payload="<speak/>", timeout_seconds=0.02)
                 assert exc_info.value.code == "PROVIDER_TIMEOUT"
                 await slow_task

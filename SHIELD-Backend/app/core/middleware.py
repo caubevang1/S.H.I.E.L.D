@@ -20,7 +20,7 @@ BODYLESS_MUTATION_PATHS = frozenset({
     "/api/v1/conversations",
 })
 
-logger = logging.getLogger("trustpay.http")
+logger = logging.getLogger("shield.http")
 
 
 def build_error_json(
@@ -53,7 +53,7 @@ def build_error_json(
     )
 
 
-class TrustPaySecurityMiddleware(BaseHTTPMiddleware):
+class ShieldSecurityMiddleware(BaseHTTPMiddleware):
     """Enforce X-Request-Id, Cache-Control: no-store, CSRF Origin/header, and body limits."""
 
     def __init__(self, app: object, settings: Settings) -> None:
@@ -73,7 +73,7 @@ class TrustPaySecurityMiddleware(BaseHTTPMiddleware):
 
         if method in {"POST", "PATCH", "PUT", "DELETE"}:
             origin = request.headers.get("origin")
-            csrf_header = request.headers.get("x-trustpay-request")
+            csrf_header = request.headers.get("x-shield-request")
             if (
                 not origin
                 or origin == "null"

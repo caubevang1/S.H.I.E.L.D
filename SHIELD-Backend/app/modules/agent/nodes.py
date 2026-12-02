@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.agent.ports import (
     ActiveDraftSummary,
     AgentTurnResult,
@@ -25,6 +25,7 @@ from app.modules.agent.schemas import (
     InvalidProposalError,
     PayBillProposal,
     QueryProposal,
+    SetAutopayProposal,
     SpendingPlanProposal,
     TransferProposal,
     get_cart_selection_json_schema,
@@ -223,7 +224,7 @@ def make_fast_contact_node(
             or pending.pending_intent != "TRANSFER"
             or selected_id not in pending.pending_contact_option_ids
         ):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="BUSINESS_VALIDATION_FAILED",
                 message="Lựa chọn người nhận không khớp với phiên làm rõ hiện tại.",
@@ -231,7 +232,7 @@ def make_fast_contact_node(
 
         amount_raw = pending.slots.get("amountVnd")
         if type(amount_raw) is not int or amount_raw < 1:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=422,
                 code="BUSINESS_VALIDATION_FAILED",
                 message="Thiếu số tiền hợp lệ trong phiên làm rõ.",
@@ -255,7 +256,7 @@ def make_fast_contact_node(
         )
         chosen = next((m for m in matches if m["contactId"] == str(selected_id)), None)
         if chosen is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=404,
                 code="RESOURCE_NOT_FOUND",
                 message="Không tìm thấy người nhận đã chọn trong danh bạ phiên.",
@@ -313,15 +314,15 @@ def make_extract_intent_node(
                 timeout_seconds=timeout_seconds,
             )
         except TimeoutError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_TIMEOUT",
                 message="Mô hình AI phản hồi quá hạn. Bạn có thể thử gửi lại.",
             ) from None
-        except TrustPayError:
+        except ShieldError:
             raise
         except Exception:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Nhà cung cấp AI tạm thời không khả dụng.",
@@ -330,7 +331,7 @@ def make_extract_intent_node(
         try:
             proposal = validate_agent_proposal_json(raw)
         except InvalidProposalError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="AGENT_OUTPUT_INVALID",
                 message="Đầu ra từ trợ lý AI không đạt chuẩn cấu trúc an toàn.",
@@ -394,7 +395,37 @@ def make_merge_and_route_node() -> Callable[[TurnState], Awaitable[dict[str, obj
                         ),
                     ),
                 }
+            if proposal.slots.queryType in ("OPEN_ANALYSIS", "RECENT_HISTORY"):
+                return {"route_target": "analysis_loop"}
             return {"route_target": "query_lookup"}
+
+        if isinstance(proposal, SetAutopayProposal):
+            if proposal.status == "NEED_CLARIFICATION":
+                return {
+                    "route_target": "finish",
+                    "result": AgentTurnResult(
+                        outcome="NEEDS_CLARIFICATION",
+                        answer=(
+                            proposal.clarifyingQuestion
+                            or "Bạn muốn ủy quyền tự trả hóa đơn điện tối đa bao nhiêu VND "
+                            "mỗi hóa đơn?"
+                        ),
+                        reason_code=(
+                            "AMBIGUOUS_AMOUNT"
+                            if proposal.slots.amountAmbiguous
+                            else "MISSING_REQUIRED_FIELDS"
+                        ),
+                        updated_pending_state=PendingDialogueState(
+                            schema_version=1,
+                            pending_intent="SET_AUTOPAY",
+                            slots={"billType": "ELECTRICITY"},
+                            missing_fields=["maxAmountVnd"],
+                            pending_contact_option_ids=[],
+                            updated_at=_utc_now_iso(),
+                        ),
+                    ),
+                }
+            return {"route_target": "autopay_setup"}
 
         if proposal.intent == "UNKNOWN":
             if proposal.status == "NEED_CLARIFICATION" and proposal.clarifyingQuestion:
@@ -412,7 +443,7 @@ def make_merge_and_route_node() -> Callable[[TurnState], Awaitable[dict[str, obj
                 "result": AgentTurnResult(
                     outcome="DECLINED",
                     answer=(
-                        "Yêu cầu này nằm ngoài phạm vi sandbox TrustPay AI "
+                        "Yêu cầu này nằm ngoài phạm vi sandbox S.H.I.E.L.D "
                         "(hỗ trợ chuyển tiền, hóa đơn điện, đặt vé phim và tra cứu ví)."
                     ),
                     reason_code="UNSUPPORTED_INTENT",
@@ -697,6 +728,8 @@ def route_after_merge(
     "cinema_fetch",
     "query_lookup",
     "steward_plan",
+    "analysis_loop",
+    "autopay_setup",
     "finish",
 ]:
     target = state.get("route_target", "finish")
@@ -706,6 +739,8 @@ def route_after_merge(
         "cinema_fetch",
         "query_lookup",
         "steward_plan",
+        "analysis_loop",
+        "autopay_setup",
     ):
         return target  # type: ignore[return-value]
     return "finish"
@@ -1130,15 +1165,15 @@ def make_cinema_plan_node(
                 timeout_seconds=timeout_seconds,
             )
         except TimeoutError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_TIMEOUT",
                 message="Mô hình AI phản hồi quá hạn khi lập giỏ vé.",
             ) from None
-        except TrustPayError:
+        except ShieldError:
             raise
         except Exception:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Nhà cung cấp AI tạm thời không khả dụng.",
@@ -1147,7 +1182,7 @@ def make_cinema_plan_node(
         try:
             cart_plan = validate_cart_selection_json(raw)
         except InvalidProposalError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="AGENT_OUTPUT_INVALID",
                 message="Kế hoạch giỏ vé từ trợ lý AI không đạt chuẩn cấu trúc.",
@@ -1303,7 +1338,7 @@ def make_cinema_quote_node(
                     for sel in cart_plan.items
                 ],
             )
-        except TrustPayError as exc:
+        except ShieldError as exc:
             if exc.code in {
                 "MERCHANT_UNVERIFIED",
                 "CART_ALREADY_CHECKED_OUT",
@@ -1421,7 +1456,7 @@ def make_propose_draft_node(
                     "Ví chưa bị trừ tiền. Bạn có thể xem lại giao dịch "
                     "và xác nhận bằng mã PIN."
                 )
-        except TrustPayError as exc:
+        except ShieldError as exc:
             if exc.code in {
                 "OVER_LIMIT",
                 "BILL_ALREADY_PAID",

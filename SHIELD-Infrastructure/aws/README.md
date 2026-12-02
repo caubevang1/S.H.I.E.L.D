@@ -1,6 +1,6 @@
 # Hạ tầng AWS cho Day 2
 
-[Template CloudFormation](demo-foundation.yml) dựng nền cho demo tại Singapore theo [mục 09](../../TrustPay-Docs/09.%20Deployment%20infrastructure.md). Stack gồm một EC2 Ubuntu 24.04 LTS `c7i-flex.large`, VPC/subnet riêng, một Elastic IP, hai ổ gp3 mã hóa và bucket S3 private. Cấu hình mặc định khóa toàn bộ inbound. Session Manager kết nối qua HTTPS outbound.
+[Template CloudFormation](demo-foundation.yml) dựng nền cho demo tại Singapore theo [mục 09](../../SHIELD-Docs/09.%20Deployment%20infrastructure.md). Stack gồm một EC2 Ubuntu 24.04 LTS `c7i-flex.large`, VPC/subnet riêng, một Elastic IP, hai ổ gp3 mã hóa và bucket S3 private. Cấu hình mặc định khóa toàn bộ inbound. Session Manager kết nối qua HTTPS outbound.
 
 ## Kiểm tra trước khi cấp
 
@@ -22,7 +22,7 @@ aws ec2 describe-instance-type-offerings --region ap-southeast-1 \
 ## Cấp tài nguyên nền
 
 1. Trong CloudFormation, chọn region **Asia Pacific (Singapore)** rồi vào **Create stack → With new resources (standard)**. Chọn **Upload a template file** và tải `demo-foundation.yml` lên.
-2. Đặt tên stack `trustpay-demo`. Điền `UbuntuAmiId`, `AvailabilityZone` và dung lượng đã đối chiếu. Giữ `WebIngress=disabled`. Gắn các tag `Project=TrustPay`, `Environment=demo`, `Owner` và `ExpiresOn` theo inventory. Xác nhận mục IAM để CloudFormation tạo role EC2 và instance profile.
+2. Đặt tên stack `shield-demo`. Điền `UbuntuAmiId`, `AvailabilityZone` và dung lượng đã đối chiếu. Giữ `WebIngress=disabled`. Gắn các tag `Project=S.H.I.E.L.D`, `Environment=demo`, `Owner` và `ExpiresOn` theo inventory. Xác nhận mục IAM để CloudFormation tạo role EC2 và instance profile.
 3. Trong **Review and create**, chọn **Create change set**. Kiểm danh sách thay đổi và chi phí đã duyệt, sau đó chọn **Execute change set** để tạo tài nguyên. [Tạo stack trong AWS Console](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stack.html).
 
 Sau khi stack hiện `CREATE_COMPLETE`, đối chiếu EC2, Elastic IP, ổ gp3 đã mã hóa và bucket private với **Outputs**. Dùng `InstanceId` để tìm máy trong **EC2 → Instances → Connect → Session Manager → Connect**. Xác nhận vào được shell qua SSM và security group có 0 inbound rule. Lưu ID tài nguyên và kết quả kiểm đã lọc trong inventory M1-08. [Mở phiên Session Manager](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html).

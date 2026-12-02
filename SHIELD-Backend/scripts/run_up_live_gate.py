@@ -378,7 +378,7 @@ async def _run_upgrade_llm_gate(
 
 
 def _encode_webm_sync(ffmpeg_bin: str, mp3_bytes: bytes, idx: int) -> bytes:
-    with tempfile.TemporaryDirectory(prefix="trustpay-up-stt-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="shield-up-stt-") as tmpdir:
         tmp_path = Path(tmpdir)
         mp3_file = tmp_path / f"{idx}.mp3"
         webm_file = tmp_path / f"{idx}.webm"

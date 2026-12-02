@@ -40,12 +40,12 @@ if [[ ! "$BACKEND_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]] || [[ ! "$FRONTEND_IMAG
   exit 2
 fi
 
-SRC_DIR="${TRUSTPAY_SRC_DIR:-/opt/trustpay/src}"
-SCRIPTS_DIR="${TRUSTPAY_SCRIPTS_DIR:-/opt/trustpay/scripts}"
-RELEASES_ROOT="${TRUSTPAY_RELEASES_ROOT:-/opt/trustpay/releases}"
-DATA_MOUNT="${TRUSTPAY_DATA_MOUNT:-/srv/trustpay/data}"
-BACKUP_DIR="${TRUSTPAY_BACKUP_DIR:-${DATA_MOUNT}/backups-tmp}"
-LOCK_DIR="${TRUSTPAY_LOCK_DIR:-/tmp/trustpay-rollout.lock}"
+SRC_DIR="${SHIELD_SRC_DIR:-/opt/shield/src}"
+SCRIPTS_DIR="${SHIELD_SCRIPTS_DIR:-/opt/shield/scripts}"
+RELEASES_ROOT="${SHIELD_RELEASES_ROOT:-/opt/shield/releases}"
+DATA_MOUNT="${SHIELD_DATA_MOUNT:-/srv/shield/data}"
+BACKUP_DIR="${SHIELD_BACKUP_DIR:-${DATA_MOUNT}/backups-tmp}"
+LOCK_DIR="${SHIELD_LOCK_DIR:-/tmp/shield-rollout.lock}"
 DRAIN_WAIT_SECONDS="${DRAIN_WAIT_SECONDS:-5}"
 BACKUP_BUCKET_URI="${BACKUP_BUCKET_URI:-}"
 SKIP_GIT_SYNC="${SKIP_GIT_SYNC:-false}"
@@ -92,13 +92,13 @@ fi
 
 echo "=== [2/9] Preparing ${RELEASE_DIR} & scripts ==="
 mkdir -p "${RELEASE_DIR}" "${SCRIPTS_DIR}" "${BACKUP_DIR}"
-cat "${SRC_DIR}/TrustPay-Infrastructure/compose.demo.yml" > "${RELEASE_DIR}/compose.demo.yml"
-cat "${SRC_DIR}/TrustPay-Infrastructure/Caddyfile" > "${RELEASE_DIR}/Caddyfile.normal"
-cat "${SRC_DIR}/TrustPay-Infrastructure/Caddyfile.maintenance" > "${RELEASE_DIR}/Caddyfile.maintenance"
+cat "${SRC_DIR}/SHIELD-Infrastructure/compose.demo.yml" > "${RELEASE_DIR}/compose.demo.yml"
+cat "${SRC_DIR}/SHIELD-Infrastructure/Caddyfile" > "${RELEASE_DIR}/Caddyfile.normal"
+cat "${SRC_DIR}/SHIELD-Infrastructure/Caddyfile.maintenance" > "${RELEASE_DIR}/Caddyfile.maintenance"
 if [[ ! -f "${RELEASE_DIR}/Caddyfile" ]]; then
   cat "${RELEASE_DIR}/Caddyfile.normal" > "${RELEASE_DIR}/Caddyfile"
 fi
-cp "${SRC_DIR}/TrustPay-Infrastructure/scripts/"*.sh "${SCRIPTS_DIR}/"
+cp "${SRC_DIR}/SHIELD-Infrastructure/scripts/"*.sh "${SCRIPTS_DIR}/"
 chmod +x "${SCRIPTS_DIR}/"*.sh
 
 if [[ ! -f "${ENV_FILE}" ]]; then
@@ -109,7 +109,7 @@ if [[ ! -f "${ENV_FILE}" ]]; then
     if [[ -n "${LATEST_PREV}" ]]; then
       cp "${LATEST_PREV}" "${ENV_FILE}"
     else
-      cp "${SRC_DIR}/TrustPay-Infrastructure/.env.example" "${ENV_FILE}"
+      cp "${SRC_DIR}/SHIELD-Infrastructure/.env.example" "${ENV_FILE}"
     fi
   fi
 fi
@@ -141,12 +141,16 @@ PY
 
 upsert_env "BACKEND_IMAGE" "${BACKEND_IMAGE_REF}"
 upsert_env "FRONTEND_IMAGE" "${FRONTEND_IMAGE_REF}"
-upsert_env "TRUSTPAY_ENABLE_INTERNAL_READYZ" "true"
-upsert_env "TRUSTPAY_PUBLIC_CONFIRM_ENABLED" "true"
-upsert_env "TRUSTPAY_EXPECTED_ALEMBIC_REVISION" "0005_daily_assistant_usage"
+upsert_env "SHIELD_ENABLE_INTERNAL_READYZ" "true"
+upsert_env "SHIELD_PUBLIC_CONFIRM_ENABLED" "true"
+upsert_env "SHIELD_EXPECTED_ALEMBIC_REVISION" "0006_standing_mandates"
 
 if [[ "${ENABLE_LIVE}" == "true" ]]; then
-  upsert_env "TRUSTPAY_PROVIDER_MODE" "live"
+  upsert_env "SHIELD_PROVIDER_MODE" "live"
+  upsert_env "SHIELD_AI_PROVIDER" "openai"
+  upsert_env "OPENAI_LLM_MODEL" "gpt-6-luna"
+  upsert_env "OPENAI_STT_MODEL" "gpt-4o-mini-transcribe"
+  upsert_env "OPENAI_REASONING_EFFORT" "none"
   upsert_env "GEMINI_LLM_MODEL" "gemini-3.5-flash-lite"
   upsert_env "GEMINI_LLM_THINKING_LEVEL" "minimal"
   upsert_env "GEMINI_STT_MODEL" "gemini-4-hydrogen"
@@ -168,7 +172,7 @@ bash "${SCRIPTS_DIR}/preflight-ec2.sh" ${PREFLIGHT_ARGS[@]+"${PREFLIGHT_ARGS[@]}
 
 COMPOSE_CMD=(
   docker compose
-  --project-name trustpay-demo
+  --project-name shield-demo
   --env-file "${ENV_FILE}"
   --file "${RELEASE_DIR}/compose.demo.yml"
 )
@@ -203,7 +207,7 @@ echo "=== [7/9] Ensuring PostgreSQL healthy & taking verified pre-migration back
 BACKUP_TS="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_FILE="${BACKUP_DIR}/pre-migration-${RELEASE_ID}-${BACKUP_TS}.dump"
 "${COMPOSE_CMD[@]}" exec -T postgres sh -c \
-  'PGPASSWORD="$(cat /run/secrets/postgres_bootstrap_password)" pg_dump -Fc -U trustpay_bootstrap -d trustpay_demo' \
+  'PGPASSWORD="$(cat /run/secrets/postgres_bootstrap_password)" pg_dump -Fc -U shield_bootstrap -d shield_demo' \
   > "${BACKUP_FILE}"
 if [[ ! -s "${BACKUP_FILE}" ]]; then
   echo "[FAIL] Pre-migration backup file is empty: ${BACKUP_FILE}" >&2

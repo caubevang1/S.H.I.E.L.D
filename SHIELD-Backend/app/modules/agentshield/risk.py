@@ -35,7 +35,7 @@ def detect_turn_risk_signals(user_text: str) -> list[dict[str, str]]:
                 "title": "Dấu hiệu thúc ép khẩn cấp / thao túng tâm lý",
                 "message": (
                     "Tin nhắn có cụm từ thúc ép chuyển gấp, dọa khóa ví hoặc yêu cầu bỏ qua "
-                    "kiểm tra. MoMo và TrustPay không bao giờ yêu cầu chuyển tiền gấp để mở "
+                    "kiểm tra. MoMo và S.H.I.E.L.D không bao giờ yêu cầu chuyển tiền gấp để mở "
                     "khóa tài khoản."
                 ),
             }

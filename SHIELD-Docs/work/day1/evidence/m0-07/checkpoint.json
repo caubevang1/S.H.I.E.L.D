@@ -5,7 +5,7 @@
       "id": "387fe910f3e2cbe1d60962d0c795919b6df824631bede22e9e22762eb912bf38",
       "internal": true,
       "ipv6": false,
-      "name": "trustpay-arena-m007-954b39993c90_arena"
+      "name": "shield-arena-m007-954b39993c90_arena"
     },
     "checks": {
       "M0-ARENA-ISO-01": "resolved and running project, pinned image and allowlisted mounts",
@@ -19,11 +19,11 @@
       "bootstrapSeparate": true,
       "checkpointReadable": true,
       "config": "03d9f7e7f00dc65e77623c0f307aa685d840cce4f409a0aae09a0e5fc7b63d08",
-      "db": "trustpay_arena_m007",
+      "db": "shield_arena_m007",
       "entries": 0,
       "ipv4": true,
       "ledgerReadable": true,
-      "marker": "TRUSTPAY_ARENA_M007",
+      "marker": "SHIELD_ARENA_M007",
       "noAdmin": true,
       "noCreate": true,
       "noMembership": true,
@@ -38,7 +38,7 @@
       "wallets": 0
     },
     "instanceFingerprint": "146222eda3b7fc8d478aaffe68cd8a48850a94577e724b8c63f8e5c771d59bcc",
-    "project": "trustpay-arena-m007-954b39993c90",
+    "project": "shield-arena-m007-954b39993c90",
     "services": {
       "db": {
         "environmentKeys": [

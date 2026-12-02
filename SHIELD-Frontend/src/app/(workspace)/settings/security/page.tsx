@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { trustPayClient } from "@/lib/api/client";
+import { AutopayMandateList } from "@/features/autopay/autopay-cards";
+import { shieldClient } from "@/lib/api/client";
 import { mapReasonToVietnamese } from "@/lib/api/errors";
 import type { PolicyDecision } from "@/lib/api/types";
 import { formatUtcToVnTime } from "@/lib/format";
@@ -32,7 +33,7 @@ export default function SecurityPage() {
       },
     ],
     queryFn: () =>
-      trustPayClient.listSecurityEvents({
+      shieldClient.listSecurityEvents({
         cursor,
         correlationId: appliedCorrelationId || undefined,
         decision: decisionFilter || undefined,
@@ -65,6 +66,7 @@ export default function SecurityPage() {
         <ChevronLeft className="size-4" aria-hidden="true" /> Cài đặt tài khoản
       </Link>
       <h1 className="text-2xl font-bold tracking-tight">Nhật ký an toàn</h1>
+      <AutopayMandateList />
       <Card>
       <CardHeader>
         <div className="flex items-center gap-2">

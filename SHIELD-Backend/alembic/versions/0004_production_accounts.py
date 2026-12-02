@@ -85,22 +85,22 @@ def upgrade() -> None:
 
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trustpay_runtime') THEN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shield_runtime') THEN
                 GRANT SELECT, INSERT ON
                     users,
                     auth_sessions,
                     wallet_topups,
                     p2p_incoming_transfers
-                TO trustpay_runtime;
+                TO shield_runtime;
 
                 GRANT UPDATE (display_name, password_hash, pin_hash, status, updated_at)
-                    ON users TO trustpay_runtime;
+                    ON users TO shield_runtime;
                 GRANT UPDATE (status, revoked_at)
-                    ON auth_sessions TO trustpay_runtime;
+                    ON auth_sessions TO shield_runtime;
                 GRANT UPDATE (demo_pin_hash)
-                    ON demo_sessions TO trustpay_runtime;
+                    ON demo_sessions TO shield_runtime;
                 GRANT UPDATE (version)
-                    ON contacts TO trustpay_runtime;
+                    ON contacts TO shield_runtime;
             END IF;
         END
         $$;
@@ -113,9 +113,9 @@ def downgrade() -> None:
         """
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trustpay_runtime') THEN
-                REVOKE UPDATE (version) ON contacts FROM trustpay_runtime;
-                REVOKE UPDATE (demo_pin_hash) ON demo_sessions FROM trustpay_runtime;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shield_runtime') THEN
+                REVOKE UPDATE (version) ON contacts FROM shield_runtime;
+                REVOKE UPDATE (demo_pin_hash) ON demo_sessions FROM shield_runtime;
             END IF;
         END
         $$;

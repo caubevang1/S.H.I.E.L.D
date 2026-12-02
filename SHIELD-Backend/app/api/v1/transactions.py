@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.modules.identity.dependencies import get_db_session, require_session
 from app.modules.identity.security import AuthenticatedSession
 from app.modules.transaction.query_service import (
@@ -24,7 +24,7 @@ VALID_OPERATIONS = frozenset({"TRANSFER", "PAY_BILL", "CINEMA_CHECKOUT"})
 
 def _parse_utc_datetime(raw: str, field_name: str) -> datetime:
     if not raw.endswith("Z"):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Tham số thời gian phải ở định dạng UTC ISO 8601 (Z).",
@@ -33,7 +33,7 @@ def _parse_utc_datetime(raw: str, field_name: str) -> datetime:
     try:
         return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(UTC)
     except ValueError:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Tham số thời gian không hợp lệ.",
@@ -45,14 +45,14 @@ def _validate_single_params(request: Request, allowed: frozenset[str]) -> dict[s
     seen: dict[str, str] = {}
     for key, val in request.query_params.multi_items():
         if key not in allowed:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số truy vấn không được hỗ trợ.",
                 details=[SafeErrorDetail(field=key[:120], issue="UNKNOWN_QUERY_PARAM")],
             )
         if key in seen:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số truy vấn không được lặp lại.",
@@ -71,7 +71,7 @@ async def get_confirmation_status_endpoint(
     params = _validate_single_params(request, frozenset({"operation"}))
     operation = params.get("operation")
     if not operation or operation not in VALID_OPERATIONS:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Tham số operation không hợp lệ.",
@@ -125,7 +125,7 @@ async def list_transactions_endpoint(
         except ValueError:
             limit = -1
         if limit < 1 or limit > 50:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số limit phải nằm trong khoảng 1..50.",
@@ -134,7 +134,7 @@ async def list_transactions_endpoint(
 
     operation = params.get("operation")
     if operation is not None and operation not in VALID_OPERATIONS:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Tham số operation không hợp lệ.",
@@ -144,7 +144,7 @@ async def list_transactions_endpoint(
     from_dt = _parse_utc_datetime(params["from"], "from") if "from" in params else None
     to_dt = _parse_utc_datetime(params["to"], "to") if "to" in params else None
     if from_dt is not None and to_dt is not None and from_dt >= to_dt:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Mốc thời gian from phải nhỏ hơn to.",

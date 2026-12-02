@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 
-export function createTrustPayQueryClient(): QueryClient {
+export function createShieldQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {

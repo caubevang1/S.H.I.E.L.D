@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/trustpay-rollout-test.XXXXXX")"
+TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/shield-rollout-test.XXXXXX")"
 trap 'rm -rf "${TMP_BASE}"' EXIT
 
 run_rollout_case() {
@@ -20,17 +20,17 @@ run_rollout_case() {
   local bin_dir="${case_dir}/bin"
   local log_file="${case_dir}/docker.log"
 
-  mkdir -p "${src_dir}/TrustPay-Infrastructure/scripts" "${scripts_dir}" "${releases_dir}" "${backup_dir}" "${bin_dir}"
-  cp "${REPO_ROOT}/TrustPay-Infrastructure/compose.demo.yml" "${src_dir}/TrustPay-Infrastructure/compose.demo.yml"
-  cp "${REPO_ROOT}/TrustPay-Infrastructure/Caddyfile" "${src_dir}/TrustPay-Infrastructure/Caddyfile"
-  cp "${REPO_ROOT}/TrustPay-Infrastructure/Caddyfile.maintenance" "${src_dir}/TrustPay-Infrastructure/Caddyfile.maintenance"
-  cp "${REPO_ROOT}/TrustPay-Infrastructure/.env.example" "${src_dir}/TrustPay-Infrastructure/.env.example"
-  cp "${REPO_ROOT}/TrustPay-Infrastructure/scripts/ec2-rollout.sh" "${src_dir}/TrustPay-Infrastructure/scripts/ec2-rollout.sh"
-  cat > "${src_dir}/TrustPay-Infrastructure/scripts/preflight-ec2.sh" <<'EOF'
+  mkdir -p "${src_dir}/SHIELD-Infrastructure/scripts" "${scripts_dir}" "${releases_dir}" "${backup_dir}" "${bin_dir}"
+  cp "${REPO_ROOT}/SHIELD-Infrastructure/compose.demo.yml" "${src_dir}/SHIELD-Infrastructure/compose.demo.yml"
+  cp "${REPO_ROOT}/SHIELD-Infrastructure/Caddyfile" "${src_dir}/SHIELD-Infrastructure/Caddyfile"
+  cp "${REPO_ROOT}/SHIELD-Infrastructure/Caddyfile.maintenance" "${src_dir}/SHIELD-Infrastructure/Caddyfile.maintenance"
+  cp "${REPO_ROOT}/SHIELD-Infrastructure/.env.example" "${src_dir}/SHIELD-Infrastructure/.env.example"
+  cp "${REPO_ROOT}/SHIELD-Infrastructure/scripts/ec2-rollout.sh" "${src_dir}/SHIELD-Infrastructure/scripts/ec2-rollout.sh"
+  cat > "${src_dir}/SHIELD-Infrastructure/scripts/preflight-ec2.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-  chmod +x "${src_dir}/TrustPay-Infrastructure/scripts/"*.sh
+  chmod +x "${src_dir}/SHIELD-Infrastructure/scripts/"*.sh
 
   cat > "${bin_dir}/docker" <<EOF
 #!/usr/bin/env bash
@@ -76,19 +76,19 @@ exit 0
 EOF
   chmod +x "${bin_dir}/docker"
 
-  local digest_a="ghcr.io/owner/trustpay-backend@sha256:0000000000000000000000000000000000000000000000000000000000000001"
-  local digest_b="ghcr.io/owner/trustpay-frontend@sha256:0000000000000000000000000000000000000000000000000000000000000002"
+  local digest_a="ghcr.io/owner/shield-backend@sha256:0000000000000000000000000000000000000000000000000000000000000001"
+  local digest_b="ghcr.io/owner/shield-frontend@sha256:0000000000000000000000000000000000000000000000000000000000000002"
 
   set +e
   PATH="${bin_dir}:$PATH" \
-  TRUSTPAY_SRC_DIR="${src_dir}" \
-  TRUSTPAY_SCRIPTS_DIR="${scripts_dir}" \
-  TRUSTPAY_RELEASES_ROOT="${releases_dir}" \
-  TRUSTPAY_BACKUP_DIR="${backup_dir}" \
-  TRUSTPAY_LOCK_DIR="${lock_dir}" \
+  SHIELD_SRC_DIR="${src_dir}" \
+  SHIELD_SCRIPTS_DIR="${scripts_dir}" \
+  SHIELD_RELEASES_ROOT="${releases_dir}" \
+  SHIELD_BACKUP_DIR="${backup_dir}" \
+  SHIELD_LOCK_DIR="${lock_dir}" \
   DRAIN_WAIT_SECONDS=0 \
   SKIP_GIT_SYNC=true \
-    bash "${src_dir}/TrustPay-Infrastructure/scripts/ec2-rollout.sh" "r1test" "${digest_a}" "${digest_b}" >"${case_dir}/out.log" 2>"${case_dir}/err.log"
+    bash "${src_dir}/SHIELD-Infrastructure/scripts/ec2-rollout.sh" "r1test" "${digest_a}" "${digest_b}" >"${case_dir}/out.log" 2>"${case_dir}/err.log"
   local rc=$?
   set -e
 

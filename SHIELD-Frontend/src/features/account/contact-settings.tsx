@@ -6,22 +6,22 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { trustPayClient } from "@/lib/api/client";
+import { shieldClient } from "@/lib/api/client";
 
 export function ContactSettings() {
   const queryClient = useQueryClient();
-  const contacts = useQuery({ queryKey: ["contacts"], queryFn: () => trustPayClient.getContacts() });
+  const contacts = useQuery({ queryKey: ["contacts"], queryFn: () => shieldClient.getContacts() });
   const [adding, setAdding] = useState(false);
   const [removal, setRemoval] = useState<{ contactId: string; displayName: string } | null>(null);
   const add = useMutation({
-    mutationFn: trustPayClient.addContact,
+    mutationFn: shieldClient.addContact,
     onSuccess: () => {
       setAdding(false);
       return queryClient.invalidateQueries({ queryKey: ["contacts"] });
     },
   });
   const remove = useMutation({
-    mutationFn: trustPayClient.deleteContact,
+    mutationFn: shieldClient.deleteContact,
     onSuccess: () => {
       setRemoval(null);
       return queryClient.invalidateQueries({ queryKey: ["contacts"] });
@@ -58,7 +58,7 @@ export function ContactSettings() {
             <div className="min-w-0">
               <p className="break-words text-sm font-semibold">{contact.displayName}</p>
               <p className="text-xs text-muted-foreground">
-                {contact.isTrustPayUser ? "Đã liên kết ví TrustPay" : "Người nhận mô phỏng"} · {contact.maskedAccount}
+                {contact.isShieldUser ? "Đã liên kết ví S.H.I.E.L.D" : "Người nhận mô phỏng"} · {contact.maskedAccount}
               </p>
             </div>
             <Button size="sm" variant="ghost" aria-label={`Xóa ${contact.displayName} ${contact.maskedAccount}`}
@@ -73,7 +73,7 @@ export function ContactSettings() {
         <DialogContent mobileSheet>
           <DialogHeader>
             <DialogTitle>Thêm người nhận</DialogTitle>
-            <DialogDescription>Nhập email đã đăng ký TrustPay của người nhận.</DialogDescription>
+            <DialogDescription>Nhập email đã đăng ký S.H.I.E.L.D của người nhận.</DialogDescription>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-4">
             <label className="block space-y-2 text-sm font-medium">

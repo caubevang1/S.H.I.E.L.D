@@ -6,13 +6,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { TransactionReceiptCard } from "@/features/transactions/transaction-receipt-card";
-import { trustPayClient } from "@/lib/api/client";
+import { shieldClient } from "@/lib/api/client";
 
 export default function TransactionDetailPage() {
   const params = useParams<{ id: string }>();
   const txQuery = useQuery({
     queryKey: ["transaction", params.id],
-    queryFn: () => trustPayClient.getTransaction(params.id),
+    queryFn: () => shieldClient.getTransaction(params.id),
     enabled: Boolean(params.id),
   });
 

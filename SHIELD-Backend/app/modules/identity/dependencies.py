@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.identity.security import AuthenticatedSession
 from app.modules.identity.service import authenticate_cookie
 from app.modules.shared.constants import COOKIE_NAME
@@ -23,7 +23,7 @@ async def require_session(
     raw_token = request.cookies.get(COOKIE_NAME)
     auth = await authenticate_cookie(db, raw_token)
     if auth is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=401,
             code="AUTH_REQUIRED",
             message="Cần phiên demo hợp lệ để thực hiện thao tác này.",

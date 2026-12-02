@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { trustPayClient } from "@/lib/api/client";
+import { shieldClient } from "@/lib/api/client";
 
 export function ChangeCredential({ kind }: { kind: "password" | "pin" }) {
   const isPin = kind === "pin";
@@ -30,9 +30,9 @@ export function ChangeCredential({ kind }: { kind: "password" | "pin" }) {
     setError(null);
     try {
       if (isPin) {
-        await trustPayClient.changePin({ currentPin: current, newPin: next });
+        await shieldClient.changePin({ currentPin: current, newPin: next });
       } else {
-        await trustPayClient.changePassword({ currentPassword: current, newPassword: next });
+        await shieldClient.changePassword({ currentPassword: current, newPassword: next });
       }
       form.reset();
       setOpen(false);

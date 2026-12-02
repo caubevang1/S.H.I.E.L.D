@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.agentshield.mandate import (
     decode_signed_cursor,
     encode_signed_cursor,
@@ -36,7 +36,7 @@ async def get_confirmation_status(
     ).scalar_one_or_none()
     if req is None:
         await db.rollback()
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="CONFIRMATION_NOT_FOUND",
             message="Không tìm thấy bản ghi xác nhận theo khóa đã cung cấp.",
@@ -61,7 +61,7 @@ async def get_confirmation_status(
         ).first()
         if row is None:
             await db.rollback()
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="CONFIRMATION_OUTCOME_UNAVAILABLE",
                 message="Chưa xác minh được biên nhận giao dịch.",
@@ -103,7 +103,7 @@ async def get_transaction_detail(
     ).first()
     await db.rollback()
     if row is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=404,
             code="RESOURCE_NOT_FOUND",
             message="Không tìm thấy giao dịch trong phiên hiện tại.",

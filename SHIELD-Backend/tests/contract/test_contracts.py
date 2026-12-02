@@ -7,7 +7,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACTS_DIR = REPO_ROOT / "TrustPay-Contracts"
+CONTRACTS_DIR = REPO_ROOT / "SHIELD-Contracts"
 SCHEMAS_DIR = CONTRACTS_DIR / "schemas"
 EXAMPLES_DIR = CONTRACTS_DIR / "examples"
 
@@ -40,6 +40,9 @@ EXPECTED_PUBLIC_ROUTES = {
     ("GET", "/api/v1/transactions/{id}"),
     ("GET", "/api/v1/transactions"),
     ("GET", "/api/v1/security/events"),
+    ("GET", "/api/v1/autopay-mandates"),
+    ("POST", "/api/v1/autopay-mandates"),
+    ("POST", "/api/v1/autopay-mandates/{id}/revoke"),
 }
 
 
@@ -82,6 +85,9 @@ def test_json_schemas_and_examples_validate_cleanly() -> None:
         "confirm-rejected-error.json": "error-envelope.v1.schema.json",
         "security-events.json": "security-events.v1.schema.json",
         "arena-report-empty-valid.json": "arena-report.v1.schema.json",
+        "turn-autopay-setup-ready.json": "conversation-turn.v1.schema.json",
+        "turn-executed-within-mandate.json": "conversation-turn.v1.schema.json",
+        "autopay-mandate-created.json": "autopay-mandate.v1.schema.json",
     }
 
     for example_name, schema_name in example_to_schema.items():

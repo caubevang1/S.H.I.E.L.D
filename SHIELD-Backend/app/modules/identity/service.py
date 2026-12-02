@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
 from app.core.config import Settings
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.modules.audit.models import SecurityEvent
 from app.modules.identity.models import AuthSession, DemoSession, SessionUsage, User
 from app.modules.identity.security import (
@@ -44,7 +44,7 @@ def normalize_email(raw: str) -> str:
 def validate_email(raw: str) -> str:
     email = normalize_email(raw)
     if not email or len(email) > 120 or not _EMAIL_RE.fullmatch(email):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Email không đúng định dạng.",
@@ -56,7 +56,7 @@ def validate_email(raw: str) -> str:
 def validate_display_name(raw: str) -> str:
     name = " ".join(raw.strip().split())
     if not (2 <= len(name) <= 80):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Tên hiển thị phải từ 2 đến 80 ký tự.",
@@ -67,7 +67,7 @@ def validate_display_name(raw: str) -> str:
 
 def validate_password(raw: str, field: str = "password") -> str:
     if not (8 <= len(raw) <= 128):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Mật khẩu phải từ 8 đến 128 ký tự.",
@@ -78,7 +78,7 @@ def validate_password(raw: str, field: str = "password") -> str:
 
 def validate_pin(raw: str, field: str = "pin") -> str:
     if not _PIN_RE.fullmatch(raw):
-        raise TrustPayError(
+        raise ShieldError(
             status_code=422,
             code="BUSINESS_VALIDATION_FAILED",
             message="Mã PIN thanh toán phải gồm đúng 6 chữ số.",
@@ -181,7 +181,7 @@ async def register_user(
     ).scalar_one_or_none()
     await db.rollback()
     if existing is not None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=409,
             code="EMAIL_ALREADY_EXISTS",
             message="Email này đã được đăng ký tài khoản.",
@@ -205,7 +205,7 @@ async def register_user(
             await db.execute(select(User.id).where(User.email == clean_email))
         ).scalar_one_or_none()
         if dup is not None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="EMAIL_ALREADY_EXISTS",
                 message="Email này đã được đăng ký tài khoản.",
@@ -293,7 +293,7 @@ async def login_user(
 ) -> tuple[str, datetime, dict[str, Any]]:
     clean_email = validate_email(email)
     if not password or len(password) > 128:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=401,
             code="INVALID_CREDENTIALS",
             message="Email hoặc mật khẩu không chính xác.",
@@ -316,7 +316,7 @@ async def login_user(
 
     if user is None or user.status != "ACTIVE":
         await asyncio.to_thread(dummy_verify_secret, password)
-        raise TrustPayError(
+        raise ShieldError(
             status_code=401,
             code="INVALID_CREDENTIALS",
             message="Email hoặc mật khẩu không chính xác.",
@@ -324,7 +324,7 @@ async def login_user(
 
     valid = await asyncio.to_thread(verify_secret, user.password_hash, password)
     if not valid:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=401,
             code="INVALID_CREDENTIALS",
             message="Email hoặc mật khẩu không chính xác.",
@@ -418,7 +418,7 @@ async def get_user_profile(
         ).one_or_none()
         await db.rollback()
         if user is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=401,
                 code="AUTH_REQUIRED",
                 message="Phiên đăng nhập không hợp lệ.",
@@ -456,7 +456,7 @@ async def change_user_pin(
     new_pin: str,
 ) -> None:
     if current_session.user_id is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="POLICY_DENIED",
             message="Cần đăng nhập tài khoản để đổi mã PIN.",
@@ -482,7 +482,7 @@ async def change_user_pin(
         if usage.pin_attempt_count >= PIN_MAX_ATTEMPTS:
             elapsed = int((now - usage.pin_window_started_at).total_seconds())
             retry_after = max(1, PIN_WINDOW_SECONDS - elapsed)
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=429,
                 code="PIN_RATE_LIMITED",
                 message="Bạn đã nhập sai PIN quá số lần cho phép. Vui lòng thử lại sau.",
@@ -496,7 +496,7 @@ async def change_user_pin(
 
     ok = await asyncio.to_thread(verify_secret, user_pin_hash, current_pin)
     if not ok:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="DEMO_PIN_INVALID",
             message="Mã PIN hiện tại không chính xác.",
@@ -520,6 +520,12 @@ async def change_user_pin(
         user_row.pin_hash = new_pin_hash
         user_row.updated_at = now
         scope_row.demo_pin_hash = new_pin_hash
+        # BR-31: a PIN change invalidates every standing mandate signed under the old PIN.
+        from app.modules.transaction.autopay_service import revoke_all_active_for_session
+
+        await revoke_all_active_for_session(
+            db, session_id=scope_row.id, now=now, reason="PIN_CHANGED"
+        )
 
 
 async def change_user_password(
@@ -530,7 +536,7 @@ async def change_user_password(
     new_password: str,
 ) -> None:
     if current_session.user_id is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="POLICY_DENIED",
             message="Cần đăng nhập tài khoản để đổi mật khẩu.",
@@ -541,14 +547,14 @@ async def change_user_password(
     ).scalar_one_or_none()
     await db.rollback()
     if current_hash is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=401,
             code="AUTH_REQUIRED",
             message="Phiên đăng nhập không hợp lệ.",
         )
     ok = await asyncio.to_thread(verify_secret, current_hash, current_password)
     if not ok:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="INVALID_CREDENTIALS",
             message="Mật khẩu hiện tại không chính xác.",
@@ -574,7 +580,7 @@ async def create_session(
     if existing_token:
         existing = await authenticate_cookie(db, existing_token)
         if existing is not None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=409,
                 code="SESSION_ALREADY_ACTIVE",
                 message="Phiên hiện tại vẫn đang hoạt động.",
@@ -618,7 +624,7 @@ async def reset_session(
     current_session: AuthenticatedSession,
 ) -> tuple[str, datetime]:
     if current_session.user_id is not None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="POLICY_DENIED",
             message="Tài khoản đã đăng ký không hỗ trợ reset phiên demo.",
@@ -639,7 +645,7 @@ async def reset_session(
         ).scalar_one_or_none()
         now = await clock.db_clock(db)
         if old_row is None or old_row.status != "ACTIVE" or old_row.expires_at <= now:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=401,
                 code="AUTH_REQUIRED",
                 message="Phiên không hợp lệ hoặc đã hết hạn.",

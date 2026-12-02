@@ -1,0 +1,47 @@
+{
+  "data": {
+    "conversationId": "33333333-3333-4333-8333-333333333333",
+    "responseId": "44444444-4444-4444-8444-444444444444",
+    "correlationId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "outcome": "EXECUTED_WITHIN_MANDATE",
+    "answer": "Đã thanh toán 320.000 đ tiền điện theo ủy quyền tự trả của bạn.",
+    "draftId": "55555555-5555-4555-8555-555555555555",
+    "reasonCode": null,
+    "contactOptions": [],
+    "transactionId": "88888888-8888-4888-8888-888888888888",
+    "mandateExecution": {
+      "standingMandateId": "66666666-6666-4666-8666-666666666666",
+      "merchantName": "Điện lực Demo (EVN Mẫu)",
+      "maxAmountVnd": 1000000,
+      "expiresAt": "2026-11-30T11:00:00.000Z"
+    },
+    "riskSignals": [],
+    "shieldTraceSummary": {
+      "correlationId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "privacySanitized": true,
+      "redactedCredentialCount": 0,
+      "modelId": "mock-agent-vi-v1",
+      "promptVersion": "p1-intent-vi-v4",
+      "authority": "NONE_PROPOSAL_ONLY",
+      "toolsCalled": [
+        "find_bills",
+        "propose_draft"
+      ],
+      "provenanceTags": [
+        "L2_TRUSTED_DB"
+      ],
+      "untrustedQuarantined": false,
+      "warningTags": [],
+      "policyDecision": "ALLOW",
+      "reasonCode": "EXECUTED_WITHIN_MANDATE",
+      "policyVersion": "p0-v1",
+      "riskSignalCodes": [],
+      "autonomyTier": "STANDING_MANDATE",
+      "authorization": "STANDING_MANDATE",
+      "agentSteps": []
+    }
+  },
+  "meta": {
+    "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+  }
+}

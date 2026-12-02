@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, History, Plus, ReceiptText, Ticket } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { trustPayClient } from "@/lib/api/client";
+import { shieldClient } from "@/lib/api/client";
 import type { WalletActivityItem } from "@/lib/api/types";
 import { formatOperationLabel, formatVnDay, formatVnTime, formatVnd } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -49,7 +49,7 @@ export function WalletActivity({
 }) {
   const activity = useQuery({
     queryKey: ["walletActivity", limit],
-    queryFn: () => trustPayClient.getWalletActivity(limit),
+    queryFn: () => shieldClient.getWalletActivity(limit),
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
   });

@@ -88,7 +88,7 @@ wheels = [
 ]
 
 [[package]]
-name = "trustpay-arena"
+name = "shield-arena"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

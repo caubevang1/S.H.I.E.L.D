@@ -20,7 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 POC = Path(__file__).resolve().parent
-DATABASE = "trustpay_m005_test"
+DATABASE = "shield_m005_test"
 MIGRATOR = "m005_migrator"
 SERVICE = "m005_service"
 REVISION = "m005_001"
@@ -46,7 +46,7 @@ def checked_test_database() -> tuple[URL, str]:
         socket_dir = Path(url.query["host"])
         info = socket_dir.stat()
         if (
-            socket_dir.parent != Path("/tmp") or not re.fullmatch(r"trustpay-m005-[a-z0-9_]+", socket_dir.name)
+            socket_dir.parent != Path("/tmp") or not re.fullmatch(r"shield-m005-[a-z0-9_]+", socket_dir.name)
             or socket_dir.is_symlink() or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
             or not stat.S_ISSOCK((socket_dir / ".s.PGSQL.5432").stat().st_mode)
         ):
@@ -54,7 +54,7 @@ def checked_test_database() -> tuple[URL, str]:
 
         with _engine(url).connect() as connection:
             server = connection.execute(text("""
-                SELECT current_database(), current_user, current_setting('trustpay.m005_run', true),
+                SELECT current_database(), current_user, current_setting('shield.m005_run', true),
                        current_setting('server_version_num')::int, current_setting('server_version'),
                        inet_server_addr() IS NULL
                 """)).one()
@@ -73,16 +73,16 @@ def _provision(socket_dir: str, marker: str) -> URL:
                          connect_timeout=5, options="", autocommit=True) as connection:
         connection.execute("CREATE ROLE m005_migrator LOGIN")
         connection.execute("CREATE ROLE m005_service LOGIN")
-        connection.execute("CREATE DATABASE trustpay_m005_test OWNER m005_migrator")
-        connection.execute("REVOKE ALL ON DATABASE trustpay_m005_test FROM PUBLIC")
-        connection.execute("GRANT CONNECT ON DATABASE trustpay_m005_test TO m005_service")
+        connection.execute("CREATE DATABASE shield_m005_test OWNER m005_migrator")
+        connection.execute("REVOKE ALL ON DATABASE shield_m005_test FROM PUBLIC")
+        connection.execute("GRANT CONNECT ON DATABASE shield_m005_test TO m005_service")
 
     url = URL.create("postgresql+psycopg", username=MIGRATOR, database=DATABASE,
                      query={"host": socket_dir, "port": "5432"})
     config = Config()
     config.set_main_option("script_location", str(POC / "m005_migrations").replace("%", "%%"))
     with _engine(url).begin() as connection:
-        if connection.scalar(text("SELECT current_setting('trustpay.m005_run', true)")) != marker:
+        if connection.scalar(text("SELECT current_setting('shield.m005_run', true)")) != marker:
             raise RuntimeError("M0-05 migration requires its disposable test cluster")
         config.attributes["connection"] = connection
         command.upgrade(config, "head")
@@ -106,14 +106,14 @@ def main() -> int:
     if re.search(r"\b16\.", server_version) is None:
         parser.error("PostgreSQL 16 is required")
 
-    with tempfile.TemporaryDirectory(prefix="trustpay-m005-", dir="/tmp") as socket_dir:
+    with tempfile.TemporaryDirectory(prefix="shield-m005-", dir="/tmp") as socket_dir:
         data_dir = Path(socket_dir) / "data"
         marker = uuid4().hex
         subprocess.run([pg_bin / "initdb", "-D", data_dir, "-A", "trust", "-U", "m005_bootstrap",
                         "--no-locale", "--encoding=UTF8"], env=env, check=True, stdout=subprocess.DEVNULL)
         options = shlex.join([
             "-c", "listen_addresses=", "-k", socket_dir, "-p", "5432", "-c", "unix_socket_permissions=0700",
-            "-c", f"trustpay.m005_run={marker}", "-c", "log_min_error_statement=panic",
+            "-c", f"shield.m005_run={marker}", "-c", "log_min_error_statement=panic",
             "-c", "log_parameter_max_length_on_error=0", "-c", "log_error_verbosity=terse",
         ])
         pg_ctl = [pg_bin / "pg_ctl", "-D", data_dir, "-w", "-t", "20"]

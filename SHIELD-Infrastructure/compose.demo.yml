@@ -1,4 +1,4 @@
-name: trustpay-demo
+name: shield-demo
 
 services:
   caddy:
@@ -19,7 +19,7 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: /srv/trustpay/data/caddy-data
+        source: /srv/shield/data/caddy-data
         target: /data
         bind:
           create_host_path: false
@@ -65,15 +65,19 @@ services:
     image: ${BACKEND_IMAGE:?BACKEND_IMAGE digest ref required}
     restart: unless-stopped
     environment:
-      TRUSTPAY_ENVIRONMENT: demo
-      TRUSTPAY_ALLOWED_ORIGINS_RAW: https://${DEMO_HOST:?DEMO_HOST is required}
-      TRUSTPAY_COOKIE_SECURE: "true"
-      TRUSTPAY_EXPOSE_OPENAPI: "false"
-      TRUSTPAY_ENABLE_INTERNAL_READYZ: "true"
-      TRUSTPAY_EXPECTED_ALEMBIC_REVISION: ${TRUSTPAY_EXPECTED_ALEMBIC_REVISION:-0005_daily_assistant_usage}
-      TRUSTPAY_PUBLIC_CONFIRM_ENABLED: ${TRUSTPAY_PUBLIC_CONFIRM_ENABLED:-false}
-      TRUSTPAY_SEED_PROFILE: ${TRUSTPAY_SEED_PROFILE:-STEWARD_3M2}
-      TRUSTPAY_PROVIDER_MODE: ${TRUSTPAY_PROVIDER_MODE:-mock}
+      SHIELD_ENVIRONMENT: demo
+      SHIELD_ALLOWED_ORIGINS_RAW: https://${DEMO_HOST:?DEMO_HOST is required}
+      SHIELD_COOKIE_SECURE: "true"
+      SHIELD_EXPOSE_OPENAPI: "false"
+      SHIELD_ENABLE_INTERNAL_READYZ: "true"
+      SHIELD_EXPECTED_ALEMBIC_REVISION: ${SHIELD_EXPECTED_ALEMBIC_REVISION:-0006_standing_mandates}
+      SHIELD_PUBLIC_CONFIRM_ENABLED: ${SHIELD_PUBLIC_CONFIRM_ENABLED:-false}
+      SHIELD_SEED_PROFILE: ${SHIELD_SEED_PROFILE:-STEWARD_3M2}
+      SHIELD_PROVIDER_MODE: ${SHIELD_PROVIDER_MODE:-mock}
+      SHIELD_AI_PROVIDER: ${SHIELD_AI_PROVIDER:-openai}
+      OPENAI_LLM_MODEL: ${OPENAI_LLM_MODEL:-gpt-6-luna}
+      OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-gpt-4o-mini-transcribe}
+      OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-none}
       GEMINI_LLM_MODEL: ${GEMINI_LLM_MODEL:-gemini-3.5-flash-lite}
       GEMINI_STT_MODEL: ${GEMINI_STT_MODEL:-gemini-4-hydrogen}
       GEMINI_LLM_THINKING_LEVEL: ${GEMINI_LLM_THINKING_LEVEL:-minimal}
@@ -83,11 +87,12 @@ services:
       AZURE_TTS_VOICE: ${AZURE_TTS_VOICE:-vi-VN-HoaiMyNeural}
       TTS_RATE_LIMIT_MAX: ${TTS_RATE_LIMIT_MAX:-6}
       PROVIDER_CONCURRENCY_LIMIT: ${PROVIDER_CONCURRENCY_LIMIT:-2}
-      TRUSTPAY_SECRETS_DIR: /run/secrets
+      SHIELD_SECRETS_DIR: /run/secrets
     secrets:
       - runtime_db_dsn
       - mandate_hmac_key
       - demo_pin
+      - openai_api_key
       - gemini_api_key
       - azure_speech_key
     security_opt:
@@ -115,7 +120,7 @@ services:
     restart: "no"
     command: ["alembic", "upgrade", "head"]
     environment:
-      TRUSTPAY_MIGRATION_DSN_FILE: /run/secrets/migration_db_dsn
+      SHIELD_MIGRATION_DSN_FILE: /run/secrets/migration_db_dsn
     secrets:
       - migration_db_dsn
     security_opt:
@@ -132,19 +137,19 @@ services:
     secrets:
       - postgres_bootstrap_password
     environment:
-      POSTGRES_USER: trustpay_bootstrap
+      POSTGRES_USER: shield_bootstrap
       POSTGRES_DB: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_bootstrap_password
     networks:
       - db_internal
     volumes:
       - type: bind
-        source: /srv/trustpay/data/postgres
+        source: /srv/shield/data/postgres
         target: /var/lib/postgresql/data
         bind:
           create_host_path: false
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U trustpay_bootstrap -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -U shield_bootstrap -d postgres"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -163,16 +168,18 @@ networks:
 
 secrets:
   postgres_bootstrap_password:
-    file: /etc/trustpay/secrets/postgres_bootstrap_password
+    file: /etc/shield/secrets/postgres_bootstrap_password
   migration_db_dsn:
-    file: /etc/trustpay/secrets/migration_db_dsn
+    file: /etc/shield/secrets/migration_db_dsn
   runtime_db_dsn:
-    file: /etc/trustpay/secrets/runtime_db_dsn
+    file: /etc/shield/secrets/runtime_db_dsn
   mandate_hmac_key:
-    file: /etc/trustpay/secrets/mandate_hmac_key
+    file: /etc/shield/secrets/mandate_hmac_key
   demo_pin:
-    file: /etc/trustpay/secrets/demo_pin
+    file: /etc/shield/secrets/demo_pin
+  openai_api_key:
+    file: /etc/shield/secrets/openai_api_key
   gemini_api_key:
-    file: /etc/trustpay/secrets/gemini_api_key
+    file: /etc/shield/secrets/gemini_api_key
   azure_speech_key:
-    file: /etc/trustpay/secrets/azure_speech_key
+    file: /etc/shield/secrets/azure_speech_key

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.identity.models import SessionUsage
 from app.modules.shared.constants import LLM_SESSION_QUOTA, STT_SESSION_QUOTA
 
@@ -28,7 +28,7 @@ async def reserve_assistant_usage(
         )
     ).scalar_one_or_none()
     if usage is None:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=503,
             code="API_UNAVAILABLE",
             message="Tạm thời không thể kiểm tra hạn mức trợ lý.",
@@ -65,6 +65,6 @@ async def reserve_assistant_usage(
                 "Bạn vẫn có thể nhập chữ."
             )
 
-        raise TrustPayError(status_code=429, code=code, message=message, retry_after=retry_after)
+        raise ShieldError(status_code=429, code=code, message=message, retry_after=retry_after)
 
     usage.updated_at = now

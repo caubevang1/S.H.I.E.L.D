@@ -18,7 +18,7 @@ from tests.integration.pg_harness import REVISION, disposable_pg16_database
 ORIGIN = "http://localhost:3000"
 CSRF_HEADERS = {
     "Origin": ORIGIN,
-    "X-TrustPay-Request": "web",
+    "X-Shield-Request": "web",
 }
 
 
@@ -49,7 +49,7 @@ async def test_production_accounts_auth_topup_contacts_p2p_and_idor() -> None:
                     "/api/v1/auth/register",
                     headers=CSRF_HEADERS,
                     json={
-                        "email": "an@trustpay.vn",
+                        "email": "an@shield.vn",
                         "displayName": "Nguyễn Minh An",
                         "password": "Password123!",
                         "pin": "135790",
@@ -57,7 +57,7 @@ async def test_production_accounts_auth_topup_contacts_p2p_and_idor() -> None:
                 )
                 assert r_reg_a.status_code == 201, r_reg_a.text
                 reg_a_data = r_reg_a.json()["data"]
-                assert reg_a_data["user"]["email"] == "an@trustpay.vn"
+                assert reg_a_data["user"]["email"] == "an@shield.vn"
                 assert reg_a_data["user"]["isRegistered"] is True
 
                 r_wal_a = await client_a.get("/api/v1/wallet")
@@ -69,7 +69,7 @@ async def test_production_accounts_auth_topup_contacts_p2p_and_idor() -> None:
                     "/api/v1/auth/register",
                     headers=CSRF_HEADERS,
                     json={
-                        "email": "AN@trustpay.vn",
+                        "email": "AN@shield.vn",
                         "displayName": "Duplicate",
                         "password": "Password123!",
                         "pin": "111111",
@@ -99,14 +99,14 @@ async def test_production_accounts_auth_topup_contacts_p2p_and_idor() -> None:
                 r_bad_login = await client_a.post(
                     "/api/v1/auth/login",
                     headers=CSRF_HEADERS,
-                    json={"email": "an@trustpay.vn", "password": "wrong-password"},
+                    json={"email": "an@shield.vn", "password": "wrong-password"},
                 )
                 assert r_bad_login.status_code == 401
 
                 r_login = await client_a.post(
                     "/api/v1/auth/login",
                     headers=CSRF_HEADERS,
-                    json={"email": "an@trustpay.vn", "password": "Password123!"},
+                    json={"email": "an@shield.vn", "password": "Password123!"},
                 )
                 assert r_login.status_code == 200
                 assert (await client_a.get("/api/v1/wallet")).json()["data"][
@@ -126,7 +126,7 @@ async def test_production_accounts_auth_topup_contacts_p2p_and_idor() -> None:
                     "/api/v1/auth/register",
                     headers=CSRF_HEADERS,
                     json={
-                        "email": "binh@trustpay.vn",
+                        "email": "binh@shield.vn",
                         "displayName": "Trần Thanh Bình",
                         "password": "Password456!",
                         "pin": "246810",
@@ -143,12 +143,12 @@ async def test_production_accounts_auth_topup_contacts_p2p_and_idor() -> None:
                     headers=CSRF_HEADERS,
                     json={
                         "displayName": "Bình Đồng Nghiệp",
-                        "recipientEmail": "binh@trustpay.vn",
+                        "recipientEmail": "binh@shield.vn",
                     },
                 )
                 assert r_add_contact.status_code == 201, r_add_contact.text
                 p2p_contact = r_add_contact.json()["data"]
-                assert p2p_contact["isTrustPayUser"] is True
+                assert p2p_contact["isShieldUser"] is True
                 p2p_contact_id = p2p_contact["contactId"]
 
                 # 7. User A transfers 500.000 VND to User B via conversation -> draft -> confirm

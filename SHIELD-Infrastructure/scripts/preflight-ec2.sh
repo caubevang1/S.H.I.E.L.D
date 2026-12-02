@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# TrustPay EC2 host preflight & optional directory initializer for M2+ rollout.
+# S.H.I.E.L.D EC2 host preflight & optional directory initializer for M2+ rollout.
 # Never prints secret values. Run as root / sudo over AWS SSM Session Manager.
 
-DATA_MOUNT="/srv/trustpay/data"
-SECRETS_DIR="/etc/trustpay/secrets"
+DATA_MOUNT="/srv/shield/data"
+SECRETS_DIR="/etc/shield/secrets"
 INIT_DIRS=false
 TEST_CONTAINER_NET=false
 VERIFY_LIVE_SECRETS=false
@@ -30,7 +30,7 @@ Checks EBS UUID mount, Docker/Compose, systemd mount guard, DOCKER-USER IMDSv2 b
 NTP time sync, free disk space, and secret file permissions (without reading contents).
 
 Environment variables (optional):
-  EXPECTED_DATA_UUID  Expected filesystem UUID for /srv/trustpay/data
+  EXPECTED_DATA_UUID  Expected filesystem UUID for /srv/shield/data
   RELEASE_DIR         Path containing release.env and compose.demo.yml to validate
 EOF
       exit 0
@@ -46,7 +46,7 @@ pass() { printf '[OK]   %s\n' "$1"; }
 warn() { printf '[WARN] %s\n' "$1"; }
 fail() { printf '[FAIL] %s\n' "$1" >&2; FAILURES=$((FAILURES + 1)); }
 
-echo "=== TrustPay EC2 Preflight ==="
+echo "=== S.H.I.E.L.D EC2 Preflight ==="
 
 # 1. EBS data mount & UUID check
 if mountpoint --quiet "$DATA_MOUNT"; then
@@ -121,6 +121,7 @@ check_secret_file "runtime_db_dsn" "10001"
 check_secret_file "mandate_hmac_key" "10001"
 check_secret_file "demo_pin" "10001"
 if [[ "$VERIFY_LIVE_SECRETS" == true ]]; then
+  check_secret_file "openai_api_key" "10001"
   check_secret_file "gemini_api_key" "10001"
   check_secret_file "azure_speech_key" "10001"
 fi
@@ -132,10 +133,10 @@ else
   fail "Docker service is NOT active"
 fi
 
-if [[ -f /etc/systemd/system/docker.service.d/10-trustpay-data.conf ]]; then
-  pass "Systemd mount guard present: /etc/systemd/system/docker.service.d/10-trustpay-data.conf"
+if [[ -f /etc/systemd/system/docker.service.d/10-shield-data.conf ]]; then
+  pass "Systemd mount guard present: /etc/systemd/system/docker.service.d/10-shield-data.conf"
 else
-  warn "Missing /etc/systemd/system/docker.service.d/10-trustpay-data.conf"
+  warn "Missing /etc/systemd/system/docker.service.d/10-shield-data.conf"
 fi
 
 if iptables -C DOCKER-USER -d 169.254.169.254/32 -j DROP 2>/dev/null; then
@@ -177,7 +178,7 @@ fi
 
 # 6. Optional Compose manifest validation
 if [[ -n "${RELEASE_DIR:-}" ]]; then
-  if docker compose --project-name trustpay-demo \
+  if docker compose --project-name shield-demo \
     --env-file "$RELEASE_DIR/release.env" \
     --file "$RELEASE_DIR/compose.demo.yml" config --quiet; then
     pass "docker compose config --quiet passed for $RELEASE_DIR"

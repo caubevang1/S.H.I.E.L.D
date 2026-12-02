@@ -10,7 +10,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { trustPayClient } from "@/lib/api/client";
+import { shieldClient } from "@/lib/api/client";
 import type { ShieldTraceSummary } from "@/lib/api/types";
 import { formatUtcToVnTime } from "@/lib/format";
 
@@ -30,7 +30,7 @@ export function ShieldGlassBoxDrawer({
   const eventsQuery = useQuery({
     queryKey: ["glassBoxEvents", correlationId],
     queryFn: () =>
-      trustPayClient.listSecurityEvents({
+      shieldClient.listSecurityEvents({
         correlationId: correlationId!,
         limit: 20,
       }),
@@ -62,6 +62,18 @@ export function ShieldGlassBoxDrawer({
   const reasonCode = policyEv?.reasonCode ?? summary?.reasonCode ?? turnEv?.reasonCode ?? "ALLOWED";
   const policyVersion = policyEv?.policyVersion ?? summary?.policyVersion ?? "p0-v1";
   const snapshotPrefix = policyEv?.snapshotHashPrefix ?? ledgerEv?.snapshotHashPrefix ?? null;
+  // Tiered Autonomy (30/11/2026)
+  const autonomyTier =
+    summary?.autonomyTier ?? (typeof meta.autonomyTier === "string" ? meta.autonomyTier : "FIXED_PIPELINE");
+  const policyMeta = (policyEv?.safeMetadata ?? {}) as Record<string, unknown>;
+  const authorization =
+    summary?.authorization ??
+    (policyMeta.authorizationKind === "STANDING_MANDATE"
+      ? "STANDING_MANDATE"
+      : typeof meta.authorization === "string"
+        ? meta.authorization
+        : null);
+  const agentSteps = summary?.agentSteps ?? [];
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -114,6 +126,19 @@ export function ShieldGlassBoxDrawer({
             <p className="font-mono text-[11px]">
               model={modelId} · prompt={promptVersion}
             </p>
+            <p data-testid="glassbox-autonomy-tier" className="font-mono text-[11px]">
+              autonomyTier={autonomyTier}
+            </p>
+            {agentSteps.length > 0 && (
+              <ol data-testid="glassbox-agent-steps" className="space-y-0.5 font-mono text-[11px] text-muted-foreground">
+                {agentSteps.map((st) => (
+                  <li key={`${st.step}-${st.action}`}>
+                    #{st.step} {st.action}
+                    {st.tools.length ? ` → ${st.tools.join(", ")}` : ""}
+                  </li>
+                ))}
+              </ol>
+            )}
           </div>
 
           {/* Station 3: ToolGateway & Provenance */}
@@ -174,6 +199,9 @@ export function ShieldGlassBoxDrawer({
                 <CheckCircle2 className="size-3.5 text-emerald-600" />
                 mandate={ledgerEv ? "CONSUMED (1/1)" : policyDecision === "BLOCK" ? "NOT_ISSUED" : "PENDING_PIN"}
               </span>
+              {authorization && (
+                <span data-testid="glassbox-authorization">· authorization={authorization}</span>
+              )}
               <span>· ledgerBalanced=true</span>
             </div>
           </div>

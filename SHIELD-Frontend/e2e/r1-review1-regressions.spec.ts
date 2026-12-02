@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { startDemoAndOpenAssistant } from "./session-fixture";
 
 function generateWebmOpusBase64(): string {
-  const dir = mkdtempSync(join(tmpdir(), "trustpay-r1-audio-"));
+  const dir = mkdtempSync(join(tmpdir(), "shield-r1-audio-"));
   const out = join(dir, "sample.webm");
   try {
     execFileSync("ffmpeg", [
@@ -362,12 +362,17 @@ test.describe("Review 1 Regressions E2E (R1-01, R1-02, R1-07 FE, R1-10)", () => 
   test("R1-10: Guest opens the direct report URLs; shows Chưa có dữ liệu, 0/N vs Chưa đo, missing pairs", async ({
     page,
   }) => {
-    // 1. Missing artifact (404) -> Guest stays on /arena and sees "Chưa có dữ liệu"
+    // 1. Missing artifact (404) -> Guest stays on /arena and sees "Chưa có dữ liệu".
+    // The real artifact is now shipped in public/, so the missing state is simulated explicitly.
+    await page.route("**/arena-report.v1.json", (route) =>
+      route.fulfill({ status: 404, contentType: "text/plain", body: "Not Found" })
+    );
     await page.goto("/arena");
     await expect(page).toHaveURL(/\/reports\/arena$/);
     await expect(page.getByTestId("arena-no-data")).toContainText("Chưa có dữ liệu");
 
     // 2. Invalid artifact (numerator > denominator) -> rejected & shows "Chưa có dữ liệu"
+    await page.unroute("**/arena-report.v1.json");
     await page.route("**/arena-report.v1.json", async (route) => {
       await route.fulfill({
         status: 200,

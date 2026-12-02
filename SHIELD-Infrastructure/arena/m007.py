@@ -15,13 +15,13 @@ from pathlib import Path
 
 DIRECTORY = Path(__file__).resolve().parent
 TMP = Path("/tmp").resolve()
-PREFIX = "trustpay-arena-m007-"
+PREFIX = "shield-arena-m007-"
 COMPOSE = "compose.m007.yaml"
 POSTGRES = "docker.io/library/postgres@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab"
 PROBE_IMAGE = "docker.io/library/python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"
 CASE = "M0-ARENA-REPLAY-01"
 ROLE = "arena_runner"
-DATABASE = "trustpay_arena_m007"
+DATABASE = "shield_arena_m007"
 DIGEST_FILES = (COMPOSE, "schema.sql", "fixture.sql", "runner.sh", "m007.py")
 GATEWAY_MODE = "com.docker.network.bridge.gateway_mode_ipv4"
 PROBE_SERVER = """
@@ -204,7 +204,7 @@ class Arena:
     def network_probe(self, runner):
         network_name = self.project + "-probe"
         net = self.invoke("network", "create", "--internal", "--opt", GATEWAY_MODE + "=isolated",
-                          "--label", "trustpay.arena.checkpoint=" + self.project, network_name,
+                          "--label", "shield.arena.checkpoint=" + self.project, network_name,
                           label="create isolated synthetic probe network")
         target = None
         try:
@@ -249,7 +249,7 @@ class Arena:
                                       label="read marker and grants using the Arena runtime role"))
         switches = ("checkpointReadable", "ledgerReadable", "policyExecutable", "seedExecutable", "unarmed",
                     "noAdmin", "noMembership", "noCreate", "noTableWrites", "bootstrapSeparate", "ipv4")
-        require(info["marker"] == "TRUSTPAY_ARENA_M007" and info["revision"] == "m007_001"
+        require(info["marker"] == "SHIELD_ARENA_M007" and info["revision"] == "m007_001"
                 and info["config"] == self.config_sha and info["db"] == DATABASE and info["role"] == ROLE
                 and info["version"].startswith("16.") and all(info[key] is True for key in switches)
                 and [info[key] for key in ("wallets", "entries", "runs")] == [0, 0, 0],

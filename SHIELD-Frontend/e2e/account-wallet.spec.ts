@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 
-const password = "trustpay-test-only";
+const password = "shield-test-only";
 const paymentPin = "135790";
 
 async function register(page: Page, displayName: string, email: string) {
@@ -35,7 +35,7 @@ test("Accounts can clarify a transfer, confirm it with their PIN, and see persis
     await page.getByLabel("Tên gợi nhớ").fill("Lan P2P");
     await page.getByLabel("Email người nhận").fill(recipientEmail);
     await page.getByRole("button", { name: "Thêm vào danh bạ" }).click();
-    await expect(page.getByRole("listitem").filter({ hasText: "Lan P2P" })).toContainText("Đã liên kết ví TrustPay");
+    await expect(page.getByRole("listitem").filter({ hasText: "Lan P2P" })).toContainText("Đã liên kết ví S.H.I.E.L.D");
 
     await page.getByRole("link", { name: "Trang chủ" }).click();
     await page.getByRole("textbox", { name: "Yêu cầu của bạn" }).fill("Chuyển cho Lan P2P");

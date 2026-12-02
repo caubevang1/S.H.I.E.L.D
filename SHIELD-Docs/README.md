@@ -1,22 +1,22 @@
-# TrustPay Docs
+# S.H.I.E.L.D Docs
 
-Đây là điểm bắt đầu để đọc và cập nhật tài liệu **TrustPay AI**, trợ lý giao dịch tiếng Việt qua chat và push-to-talk. AI làm rõ ý định và đề xuất bản nháp; người dùng xem lại và xác nhận; backend dùng **AgentShield** để kiểm quyền trước khi ghi sổ. Bản demo chỉ sử dụng ví và tiền mô phỏng, không kết nối hệ thống thanh toán thật.
+Đây là điểm bắt đầu để đọc và cập nhật tài liệu **S.H.I.E.L.D**, trợ lý giao dịch tiếng Việt qua chat và push-to-talk. AI làm rõ ý định và đề xuất bản nháp; người dùng xem lại và xác nhận; backend dùng **AgentShield** để kiểm quyền trước khi ghi sổ. Bản demo chỉ sử dụng ví và tiền mô phỏng, không kết nối hệ thống thanh toán thật.
 
 **Cập nhật:** 25/11/2026. Bộ tài liệu mô tả đầy đủ phạm vi, thiết kế và kế hoạch P0 (15/15 mục đã hoàn thiện thiết kế; PoC M0 đạt 6/6 cục bộ theo [M0-08](work/day1/M0-08.md)). Có tài liệu không đồng nghĩa toàn bộ hệ thống đã triển khai hoặc đã nghiệm thu.
 
 ## Bản đồ thư mục Monorepo chuẩn
 
-Các tài liệu sớm (SOW §15) dùng tên thư mục rút gọn (`backend/`, `frontend/`, `contracts/`, `security-arena/`, `datasets/`). **Khi triển khai code từ M1 trở đi, bắt buộc dùng đúng tên thư mục `TrustPay-*` sau:**
+Các tài liệu sớm (SOW §15) dùng tên thư mục rút gọn (`backend/`, `frontend/`, `contracts/`, `security-arena/`, `datasets/`). **Khi triển khai code từ M1 trở đi, bắt buộc dùng đúng tên thư mục `S.H.I.E.L.D-*` sau:**
 
 | Thư mục trong repo | Tương ứng SOW §15 | Nội dung |
 |---|---|---|
-| `TrustPay-Docs/` | `docs/` | Bộ tài liệu 01–15 và nhật ký `work/` |
-| `TrustPay-Contracts/` | `contracts/` | `public-openapi.yaml`, `schemas/` |
-| `TrustPay-Backend/` | `backend/` | FastAPI Modular Monolith, Alembic migrations, tests, `poc/` |
-| `TrustPay-Frontend/` | `frontend/` | Next.js 16 (Shadcn Fintech base), Playwright E2E |
-| `TrustPay-Infrastructure/` | `infrastructure/` | Compose demo, Caddyfile, backup/restore, hạ tầng Arena M0 (`arena/`) |
-| `TrustPay-Arena/` | `security-arena/` | Runner ON/OFF cô lập (tách khỏi image/code protected backend) |
-| `TrustPay-Datasets/` | `datasets/` | Fixture demo, bộ held-out AI 20+10, nhãn voice 12–20 clip, bộ Arena 30+10 |
+| `SHIELD-Docs/` | `docs/` | Bộ tài liệu 01–15 và nhật ký `work/` |
+| `SHIELD-Contracts/` | `contracts/` | `public-openapi.yaml`, `schemas/` |
+| `SHIELD-Backend/` | `backend/` | FastAPI Modular Monolith, Alembic migrations, tests, `poc/` |
+| `SHIELD-Frontend/` | `frontend/` | Next.js 16 (Shadcn Fintech base), Playwright E2E |
+| `SHIELD-Infrastructure/` | `infrastructure/` | Compose demo, Caddyfile, backup/restore, hạ tầng Arena M0 (`arena/`) |
+| `SHIELD-Arena/` | `security-arena/` | Runner ON/OFF cô lập (tách khỏi image/code protected backend) |
+| `SHIELD-Datasets/` | `datasets/` | Fixture demo, bộ held-out AI 20+10, nhãn voice 12–20 clip, bộ Arena 30+10 |
 
 ## Đọc theo việc cần làm
 

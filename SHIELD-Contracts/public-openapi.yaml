@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
-  title: TrustPay AI & AgentShield Public API
+  title: S.H.I.E.L.D & AgentShield Public API
   version: 1.0.0
   description: >
-    Hợp đồng public P0 cho TrustPay AI & AgentShield (sandbox VND mô phỏng,
-    không kết nối MoMo/ngân hàng thật). Đồng bộ TrustPay-Docs/07. API contracts.md v1.1.
+    Hợp đồng public P0 cho S.H.I.E.L.D & AgentShield (sandbox VND mô phỏng,
+    không kết nối MoMo/ngân hàng thật). Đồng bộ SHIELD-Docs/07. API contracts.md v1.1.
     Không có /arena/runs, /readyz, SSE hoặc WebSocket ở P0.
 servers:
   - url: /
@@ -213,10 +213,10 @@ paths:
         - $ref: "#/components/parameters/CsrfHeader"
       responses:
         "201":
-          description: Session created with __Host-trustpay_sid cookie
+          description: Session created with __Host-shield_sid cookie
           headers:
             Set-Cookie:
-              description: "__Host-trustpay_sid=<opaque>; Max-Age=7200; Path=/; Secure; HttpOnly; SameSite=Lax"
+              description: "__Host-shield_sid=<opaque>; Max-Age=7200; Path=/; Secure; HttpOnly; SameSite=Lax"
               schema:
                 type: string
             X-Request-Id:
@@ -253,7 +253,7 @@ paths:
           description: Old session revoked and new session seeded
           headers:
             Set-Cookie:
-              description: "__Host-trustpay_sid=<opaque>; Max-Age=7200; Path=/; Secure; HttpOnly; SameSite=Lax"
+              description: "__Host-shield_sid=<opaque>; Max-Age=7200; Path=/; Secure; HttpOnly; SameSite=Lax"
               schema:
                 type: string
             X-Request-Id:
@@ -1030,12 +1030,112 @@ paths:
         "503":
           $ref: "#/components/responses/ErrorApiUnavailable"
 
+  /api/v1/autopay-mandates:
+    get:
+      tags: [AutopayMandates]
+      operationId: listAutopayMandates
+      summary: Danh sách standing mandate tự trả hóa đơn của phiên (Tiered Autonomy, Profile R)
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: Standing mandates of the session (no MAC/nonce/key material)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+    post:
+      tags: [AutopayMandates]
+      operationId: createAutopayMandate
+      summary: Tạo standing mandate trả hóa đơn điện bằng Trusted UI + demoPin + Idempotency-Key (Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "https://shield.local/schemas/autopay-mandate.v1.schema.json#/$defs/CreateRequest"
+      responses:
+        "201":
+          description: Standing mandate created (replaces an ACTIVE one for the same merchant)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "https://shield.local/schemas/autopay-mandate.v1.schema.json"
+        "200":
+          description: Idempotent replay of the same request
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "https://shield.local/schemas/autopay-mandate.v1.schema.json"
+        "400":
+          $ref: "#/components/responses/ErrorInvalidRequest"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorPolicyOrCsrf"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+        "409":
+          $ref: "#/components/responses/ErrorConflict"
+        "422":
+          $ref: "#/components/responses/ErrorBusinessValidation"
+        "429":
+          $ref: "#/components/responses/ErrorRateLimited"
+  /api/v1/autopay-mandates/{id}/revoke:
+    post:
+      tags: [AutopayMandates]
+      operationId: revokeAutopayMandate
+      summary: Thu hồi standing mandate (idempotent, Profile W)
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OriginHeader"
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidString"
+      responses:
+        "200":
+          description: Standing mandate view with status REVOKED/EXPIRED
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "https://shield.local/schemas/autopay-mandate.v1.schema.json"
+        "401":
+          $ref: "#/components/responses/ErrorAuthRequired"
+        "403":
+          $ref: "#/components/responses/ErrorCsrfRejected"
+        "404":
+          $ref: "#/components/responses/ErrorNotFound"
+
 components:
   securitySchemes:
     SessionCookie:
       type: apiKey
       in: cookie
-      name: __Host-trustpay_sid
+      name: __Host-shield_sid
 
   headers:
     XRequestId:
@@ -1061,7 +1161,7 @@ components:
       schema:
         type: string
     CsrfHeader:
-      name: X-TrustPay-Request
+      name: X-Shield-Request
       in: header
       required: true
       schema:
@@ -1098,7 +1198,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     ErrorCsrfRejected:
-      description: Origin or X-TrustPay-Request header invalid
+      description: Origin or X-Shield-Request header invalid
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -1464,7 +1564,7 @@ components:
         maskedAccount:
           type: string
           minLength: 1
-        isTrustPayUser:
+        isShieldUser:
           type: boolean
 
     RegisterRequest:

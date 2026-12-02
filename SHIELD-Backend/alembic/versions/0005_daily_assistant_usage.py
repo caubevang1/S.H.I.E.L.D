@@ -19,8 +19,8 @@ def upgrade() -> None:
         """
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trustpay_runtime') THEN
-                GRANT UPDATE (assistant_usage_day) ON session_usage TO trustpay_runtime;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shield_runtime') THEN
+                GRANT UPDATE (assistant_usage_day) ON session_usage TO shield_runtime;
             END IF;
         END $$;
         """

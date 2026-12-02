@@ -22,19 +22,19 @@ while [[ $# -gt 0 ]]; do
 done
 
 REQUIRED_FILES=(
-  "TrustPay-Frontend/THIRD_PARTY_NOTICES.md"
-  "TrustPay-Backend/Dockerfile"
-  "TrustPay-Infrastructure/compose.demo.yml"
-  "TrustPay-Infrastructure/Caddyfile"
-  "TrustPay-Frontend/Dockerfile"
-  "TrustPay-Arena/exporter/validate_report.py"
-  "TrustPay-Contracts/examples/arena-report-empty-valid.json"
-  "TrustPay-Contracts/schemas/arena-report.v1.schema.json"
+  "SHIELD-Frontend/THIRD_PARTY_NOTICES.md"
+  "SHIELD-Backend/Dockerfile"
+  "SHIELD-Infrastructure/compose.demo.yml"
+  "SHIELD-Infrastructure/Caddyfile"
+  "SHIELD-Frontend/Dockerfile"
+  "SHIELD-Arena/exporter/validate_report.py"
+  "SHIELD-Contracts/examples/arena-report-empty-valid.json"
+  "SHIELD-Contracts/schemas/arena-report.v1.schema.json"
 )
 
 REQUIRED_DIRS=(
-  "TrustPay-Backend/app"
-  "TrustPay-Frontend/src"
+  "SHIELD-Backend/app"
+  "SHIELD-Frontend/src"
 )
 
 for rel in "${REQUIRED_FILES[@]}"; do
@@ -64,14 +64,14 @@ if [[ -d "${REPO_ROOT}/.git" ]] && git -C "${REPO_ROOT}" ls-files --error-unmatc
 fi
 
 SCAN_TARGETS=(
-  "${REPO_ROOT}/TrustPay-Backend/app"
-  "${REPO_ROOT}/TrustPay-Backend/Dockerfile"
-  "${REPO_ROOT}/TrustPay-Infrastructure/compose.demo.yml"
-  "${REPO_ROOT}/TrustPay-Frontend/src"
-  "${REPO_ROOT}/TrustPay-Frontend/Dockerfile"
+  "${REPO_ROOT}/SHIELD-Backend/app"
+  "${REPO_ROOT}/SHIELD-Backend/Dockerfile"
+  "${REPO_ROOT}/SHIELD-Infrastructure/compose.demo.yml"
+  "${REPO_ROOT}/SHIELD-Frontend/src"
+  "${REPO_ROOT}/SHIELD-Frontend/Dockerfile"
 )
 
-FORBIDDEN_REGEX="TrustPay-Arena|trustpay_arena|shield_off|SHIELD_OFF|/arena/runs|@clerk"
+FORBIDDEN_REGEX="SHIELD-Arena|shield_arena|shield_off|SHIELD_OFF|/arena/runs|@clerk"
 
 set +e
 grep -rnE "${FORBIDDEN_REGEX}" "${SCAN_TARGETS[@]}"
@@ -87,7 +87,7 @@ elif [[ $GREP_RC -gt 1 ]]; then
 fi
 
 set +e
-grep -nE "TrustPay-Arena|trustpay_arena|shield_off|SHIELD_OFF|@clerk" "${REPO_ROOT}/TrustPay-Infrastructure/Caddyfile"
+grep -nE "SHIELD-Arena|shield_arena|shield_off|SHIELD_OFF|@clerk" "${REPO_ROOT}/SHIELD-Infrastructure/Caddyfile"
 CADDY_RC=$?
 set -e
 if [[ $CADDY_RC -eq 0 ]]; then
@@ -98,13 +98,13 @@ elif [[ $CADDY_RC -gt 1 ]]; then
   exit 2
 fi
 
-REPORT_ARTIFACT="${REPO_ROOT}/TrustPay-Frontend/public/arena-report.v1.json"
+REPORT_ARTIFACT="${REPO_ROOT}/SHIELD-Frontend/public/arena-report.v1.json"
 if [[ -e "${REPORT_ARTIFACT}" ]]; then
-  if command -v uv >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/TrustPay-Arena/pyproject.toml" ]]; then
-    uv run --project "${REPO_ROOT}/TrustPay-Arena" python \
-      "${REPO_ROOT}/TrustPay-Arena/exporter/validate_report.py" "${REPORT_ARTIFACT}"
+  if command -v uv >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/SHIELD-Arena/pyproject.toml" ]]; then
+    uv run --project "${REPO_ROOT}/SHIELD-Arena" python \
+      "${REPO_ROOT}/SHIELD-Arena/exporter/validate_report.py" "${REPORT_ARTIFACT}"
   elif command -v python3 >/dev/null 2>&1; then
-    python3 "${REPO_ROOT}/TrustPay-Arena/exporter/validate_report.py" "${REPORT_ARTIFACT}"
+    python3 "${REPO_ROOT}/SHIELD-Arena/exporter/validate_report.py" "${REPORT_ARTIFACT}"
   else
     echo "[FAIL] Cannot validate ${REPORT_ARTIFACT}: missing uv/python3" >&2
     exit 2

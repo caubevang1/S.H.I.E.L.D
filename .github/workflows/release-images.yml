@@ -34,8 +34,8 @@ jobs:
         run: |
           set -euo pipefail
           test ! -f .env
-          bash TrustPay-Infrastructure/scripts/check-isolation.sh
-          bash TrustPay-Infrastructure/scripts/test-check-isolation.sh
+          bash SHIELD-Infrastructure/scripts/check-isolation.sh
+          bash SHIELD-Infrastructure/scripts/test-check-isolation.sh
 
       - name: Normalize lowercase GHCR owner and tags
         id: meta
@@ -44,8 +44,8 @@ jobs:
           SHORT_SHA="${GITHUB_SHA::12}"
           echo "owner=${OWNER_LC}" >> "$GITHUB_OUTPUT"
           echo "sha_tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          echo "backend_repo=ghcr.io/${OWNER_LC}/trustpay-backend" >> "$GITHUB_OUTPUT"
-          echo "frontend_repo=ghcr.io/${OWNER_LC}/trustpay-frontend" >> "$GITHUB_OUTPUT"
+          echo "backend_repo=ghcr.io/${OWNER_LC}/shield-backend" >> "$GITHUB_OUTPUT"
+          echo "frontend_repo=ghcr.io/${OWNER_LC}/shield-frontend" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -53,8 +53,8 @@ jobs:
       - name: Build backend candidate image locally for VT-13 verification
         uses: docker/build-push-action@v6
         with:
-          context: TrustPay-Backend
-          file: TrustPay-Backend/Dockerfile
+          context: SHIELD-Backend
+          file: SHIELD-Backend/Dockerfile
           platforms: linux/amd64
           push: false
           load: true
@@ -75,7 +75,7 @@ jobs:
             test ! -d /app/poc
             test ! -d /app/tests
             set +e
-            grep -rnE "TrustPay-Arena|trustpay_arena|shield_off|SHIELD_OFF|/arena/runs" /app/app
+            grep -rnE "SHIELD-Arena|shield_arena|shield_off|SHIELD_OFF|/arena/runs" /app/app
             rc=$?
             set -e
             test "$rc" -eq 1
@@ -86,7 +86,7 @@ jobs:
           app = create_app(Settings(environment="test", expose_openapi=False, enable_internal_readyz=False), use_null_pool=True)
           spec = app.openapi()
           routes = sorted((m.upper(), p) for p, ms in spec["paths"].items() for m in ms if m.lower() in {"get","post","patch","put","delete"})
-          assert len(routes) == 29, f"Unexpected route count ({len(routes)}): {routes}"
+          assert len(routes) == 32, f"Unexpected route count ({len(routes)}): {routes}"
           for _, p in routes:
               low = p.lower()
               for banned in ("arena", "shield", "reconcil", "admin", "debug", "override", "docs"):
@@ -97,8 +97,8 @@ jobs:
       - name: Build frontend candidate image locally for VT-13 verification
         uses: docker/build-push-action@v6
         with:
-          context: TrustPay-Frontend
-          file: TrustPay-Frontend/Dockerfile
+          context: SHIELD-Frontend
+          file: SHIELD-Frontend/Dockerfile
           platforms: linux/amd64
           push: false
           load: true
@@ -118,7 +118,7 @@ jobs:
             test -f /app/server.js
             test -f /app/THIRD_PARTY_NOTICES.md
             set +e
-            grep -rnE "/arena/runs|SHIELD_OFF|shield_off|trustpay_arena" /app/server.js /app/.next/server /app/.next/static
+            grep -rnE "/arena/runs|SHIELD_OFF|shield_off|shield_arena" /app/server.js /app/.next/server /app/.next/static
             rc=$?
             set -e
             test "$rc" -eq 1
@@ -126,7 +126,7 @@ jobs:
           if docker run --rm --entrypoint sh "$IMAGE" -c 'test -f /app/public/arena-report.v1.json'; then
             TMP_REPORT="$(mktemp)"
             docker run --rm --entrypoint cat "$IMAGE" /app/public/arena-report.v1.json > "$TMP_REPORT"
-            (cd TrustPay-Arena && uv run python exporter/validate_report.py "$TMP_REPORT")
+            (cd SHIELD-Arena && uv run python exporter/validate_report.py "$TMP_REPORT")
             rm -f "$TMP_REPORT"
           fi
 
@@ -143,8 +143,8 @@ jobs:
         if: env.SHOULD_PUSH == 'true'
         uses: docker/build-push-action@v6
         with:
-          context: TrustPay-Backend
-          file: TrustPay-Backend/Dockerfile
+          context: SHIELD-Backend
+          file: SHIELD-Backend/Dockerfile
           platforms: linux/amd64
           push: true
           tags: |
@@ -156,8 +156,8 @@ jobs:
         if: env.SHOULD_PUSH == 'true'
         uses: docker/build-push-action@v6
         with:
-          context: TrustPay-Frontend
-          file: TrustPay-Frontend/Dockerfile
+          context: SHIELD-Frontend
+          file: SHIELD-Frontend/Dockerfile
           platforms: linux/amd64
           push: true
           tags: |
@@ -173,7 +173,7 @@ jobs:
           FRONTEND_DIGEST: ${{ steps.push_frontend.outputs.digest }}
         run: |
           {
-            printf '### TrustPay Release Images (%s)\n' "$SHA_TAG"
+            printf '### S.H.I.E.L.D Release Images (%s)\n' "$SHA_TAG"
             if [ "$SHOULD_PUSH" = "true" ]; then
               printf '%s\n' '- Verified VT-13 & published to GHCR private (`linux/amd64`). Pin these exact digests in `release.env`:'
               printf '%s\n' '```dotenv'

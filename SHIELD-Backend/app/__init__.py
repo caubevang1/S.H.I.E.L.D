@@ -1,1 +1,1 @@
-"""TrustPay AI & AgentShield Modular Monolith."""
+"""S.H.I.E.L.D & AgentShield Modular Monolith."""

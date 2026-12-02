@@ -3,13 +3,13 @@ import { expect, type Page } from "@playwright/test";
 async function demoRequest(page: Page, path: string, status: number) {
   const origin = new URL(page.url()).origin;
   const response = await page.request.post(path, {
-    headers: { Origin: origin, "X-TrustPay-Request": "web" },
+    headers: { Origin: origin, "X-Shield-Request": "web" },
   });
   expect(response.status()).toBe(status);
 }
 
 export async function startDemoAndOpenAssistant(page: Page) {
-  await page.context().clearCookies({ name: "__Host-trustpay_sid" });
+  await page.context().clearCookies({ name: "__Host-shield_sid" });
   await page.goto("/login");
   await demoRequest(page, "/api/v1/demo/sessions", 201);
   await page.goto("/assistant");

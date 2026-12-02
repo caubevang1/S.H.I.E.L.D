@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import Field, StringConstraints, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import SafeErrorDetail, TrustPayError
+from app.core.errors import SafeErrorDetail, ShieldError
 from app.core.schemas import StrictModel
 from app.core.strict_json import loads_strict_json
 from app.modules.identity.dependencies import get_db_session, require_session
@@ -53,7 +53,7 @@ async def topup_wallet(
     try:
         dto = WalletTopupRequestDto.model_validate(raw_payload)
     except ValidationError as exc:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=400,
             code="INVALID_REQUEST",
             message="Số tiền nạp không hợp lệ (từ 10.000 đ đến 50.000.000 đ).",
@@ -105,7 +105,7 @@ async def read_wallet_activity(
         except ValueError:
             limit = -1
         if not (1 <= limit <= 100):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=400,
                 code="INVALID_REQUEST",
                 message="Tham số limit phải nằm trong khoảng 1..100.",

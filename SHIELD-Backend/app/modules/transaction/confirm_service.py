@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import clock
 from app.core.config import Settings
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.agentshield.mandate import (
     compute_confirmation_fingerprint,
     compute_mandate_mac,
@@ -19,6 +19,10 @@ from app.modules.agentshield.mandate import (
     parse_idempotency_key_digest,
 )
 from app.modules.agentshield.policy import evaluate_policy, evaluate_transfer_policy
+from app.modules.agentshield.standing_mandate import (
+    STANDING_MANDATE_REASON_CODES,
+    evaluate_standing_mandate,
+)
 from app.modules.audit.models import SecurityEvent
 from app.modules.identity.models import DemoSession, SessionUsage, User
 from app.modules.identity.security import AuthenticatedSession, verify_demo_pin
@@ -40,6 +44,7 @@ from app.modules.transaction.models import (
     DraftVersion,
     Mandate,
     Receipt,
+    StandingMandate,
     Transaction,
     TransactionDraft,
 )
@@ -58,6 +63,7 @@ _REJECTED_REASON_CODES = frozenset({
     "OVER_LIMIT",
     "INSUFFICIENT_FUNDS",
     "SECURITY_CHECK_UNAVAILABLE",
+    *STANDING_MANDATE_REASON_CODES,
 })
 
 
@@ -124,6 +130,11 @@ def _raise_for_terminal_confirmation(confirmation: dict[str, Any]) -> None:
         "INSUFFICIENT_FUNDS": (422, "Ví mô phỏng không đủ số dư. Không ghi nợ."),
         "TRANSACTION_ROLLED_BACK": (500, "Giao dịch đã rollback an toàn và không ghi nợ."),
         "SECURITY_CHECK_UNAVAILABLE": (503, "Kiểm soát an toàn chưa khả dụng, từ chối ghi sổ."),
+        "STANDING_MANDATE_INVALID": (403, "Ủy quyền tự trả hóa đơn không hợp lệ."),
+        "STANDING_MANDATE_SCOPE_MISMATCH": (403, "Giao dịch nằm ngoài phạm vi ủy quyền."),
+        "STANDING_MANDATE_REVOKED": (409, "Ủy quyền tự trả hóa đơn đã bị thu hồi."),
+        "STANDING_MANDATE_EXPIRED": (409, "Ủy quyền tự trả hóa đơn đã hết hạn."),
+        "STANDING_MANDATE_LIMIT_EXCEEDED": (422, "Hóa đơn vượt hạn mức ủy quyền tự trả."),
     }
     if status == "EXPIRED":
         code = "MANDATE_EXPIRED"
@@ -139,7 +150,7 @@ def _raise_for_terminal_confirmation(confirmation: dict[str, Any]) -> None:
         http_status, msg = status_map[code]
 
     normalized_confirmation = {**confirmation, "reasonCode": code}
-    raise TrustPayError(
+    raise ShieldError(
         status_code=http_status,
         code=code,
         message=msg,
@@ -168,7 +179,7 @@ async def _load_confirmation_result(
             )
         ).first()
         if row is None:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="CONFIRMATION_OUTCOME_UNAVAILABLE",
                 message="Chưa xác minh được biên nhận của giao dịch đã xác nhận.",
@@ -190,7 +201,7 @@ async def _verify_pin_with_quota(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     session_id: UUID,
-    draft_id: UUID,
+    draft_id: UUID | None,
     demo_pin: str,
 ) -> tuple[UUID, str]:
     # Short Tx: reserve PIN attempt slot inside 15m window before Argon2id outside lock.
@@ -203,22 +214,26 @@ async def _verify_pin_with_quota(
             ).scalar_one_or_none()
             now = await clock.db_clock(db)
             if sess is None or sess.status != "ACTIVE" or sess.expires_at <= now:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=401,
                     code="AUTH_REQUIRED",
                     message="Phiên demo không hợp lệ hoặc đã hết hạn.",
                 )
 
             draft_exists = (
-                await db.execute(
-                    select(TransactionDraft.id).where(
-                        TransactionDraft.session_id == session_id,
-                        TransactionDraft.id == draft_id,
+                (
+                    await db.execute(
+                        select(TransactionDraft.id).where(
+                            TransactionDraft.session_id == session_id,
+                            TransactionDraft.id == draft_id,
+                        )
                     )
-                )
-            ).scalar_one_or_none()
+                ).scalar_one_or_none()
+                if draft_id is not None
+                else session_id
+            )
             if draft_exists is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=404,
                     code="RESOURCE_NOT_FOUND",
                     message="Không tìm thấy bản nháp giao dịch trong phiên hiện tại.",
@@ -242,7 +257,7 @@ async def _verify_pin_with_quota(
             if usage.pin_attempt_count >= PIN_MAX_ATTEMPTS:
                 elapsed = int((now - usage.pin_window_started_at).total_seconds())
                 retry_after = max(1, PIN_WINDOW_SECONDS - elapsed)
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=429,
                     code="PIN_RATE_LIMITED",
                     message="Đã vượt quá số lần nhập Demo PIN cho phép (5 lần/15 phút).",
@@ -254,13 +269,17 @@ async def _verify_pin_with_quota(
             subject_id = sess.subject_id
             pin_hash = sess.demo_pin_hash
             corr_id = (
-                await db.execute(
-                    select(TransactionDraft.correlation_id).where(
-                        TransactionDraft.session_id == session_id,
-                        TransactionDraft.id == draft_id,
+                (
+                    await db.execute(
+                        select(TransactionDraft.correlation_id).where(
+                            TransactionDraft.session_id == session_id,
+                            TransactionDraft.id == draft_id,
+                        )
                     )
-                )
-            ).scalar_one()
+                ).scalar_one()
+                if draft_id is not None
+                else uuid4()
+            )
 
     pin_ok = await asyncio.to_thread(verify_demo_pin, pin_hash, demo_pin)
     if not pin_ok:
@@ -283,7 +302,7 @@ async def _verify_pin_with_quota(
                         created_at=now_log,
                     )
                 )
-        raise TrustPayError(
+        raise ShieldError(
             status_code=403,
             code="DEMO_PIN_INVALID",
             message="Mã Demo PIN không đúng. Giao dịch chưa được cấp ủy quyền.",
@@ -301,7 +320,11 @@ async def _register_t1(
     draft_id: UUID,
     expected_version: int,
     key_digest: bytes,
+    authorization_kind: str = "PIN",
+    standing_mandate_id: UUID | None = None,
 ) -> tuple[UUID | None, dict[str, Any] | None]:
+    if (authorization_kind == "STANDING_MANDATE") != (standing_mandate_id is not None):
+        raise ValueError("standing_mandate_id is required iff authorization_kind is STANDING")
     async with session_factory() as db:
         async with db.begin():
             sess = (
@@ -317,7 +340,7 @@ async def _register_t1(
                 or sess.subject_id != expected_subject_id
                 or sess.demo_pin_hash != expected_pin_hash
             ):
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=401,
                     code="AUTH_REQUIRED",
                     message="Phiên demo không hợp lệ hoặc đã đặt lại.",
@@ -334,11 +357,39 @@ async def _register_t1(
                 )
             ).scalar_one_or_none()
             if draft is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=404,
                     code="RESOURCE_NOT_FOUND",
                     message="Không tìm thấy bản nháp giao dịch.",
                 )
+
+            if standing_mandate_id is not None:
+                standing = (
+                    await db.execute(
+                        select(StandingMandate)
+                        .where(
+                            StandingMandate.session_id == session_id,
+                            StandingMandate.id == standing_mandate_id,
+                        )
+                        .with_for_update(read=True)
+                    )
+                ).scalar_one_or_none()
+                if standing is None or draft.operation != "PAY_BILL":
+                    raise ShieldError(
+                        status_code=403,
+                        code="STANDING_MANDATE_SCOPE_MISMATCH",
+                        message="Giao dịch nằm ngoài phạm vi ủy quyền.",
+                    )
+                if standing.status != "ACTIVE" or standing.expires_at <= now:
+                    raise ShieldError(
+                        status_code=409,
+                        code=(
+                            "STANDING_MANDATE_REVOKED"
+                            if standing.status == "REVOKED"
+                            else "STANDING_MANDATE_EXPIRED"
+                        ),
+                        message="Ủy quyền tự trả hóa đơn không còn hiệu lực.",
+                    )
 
             ver_row = (
                 await db.execute(
@@ -362,7 +413,7 @@ async def _register_t1(
 
             if existing is not None:
                 if ver_row is None:
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=409,
                         code="IDEMPOTENCY_CONFLICT",
                         message="Idempotency-Key đã được dùng với thông số bản nháp khác.",
@@ -374,7 +425,7 @@ async def _register_t1(
                     snapshot_hash=ver_row.snapshot_hash,
                 )
                 if existing.fingerprint != fp:
-                    raise TrustPayError(
+                    raise ShieldError(
                         status_code=409,
                         code="IDEMPOTENCY_CONFLICT",
                         message="Idempotency-Key đã được dùng cho phiên bản hoặc bản nháp khác.",
@@ -383,25 +434,25 @@ async def _register_t1(
                 return None, stored
 
             if draft.status == "SUCCEEDED":
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="DRAFT_ALREADY_SUCCEEDED",
                     message="Bản nháp này đã hoàn tất giao dịch trước đó.",
                 )
             if expected_version != draft.current_version or ver_row is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="SNAPSHOT_CHANGED",
                     message="Phiên bản bản nháp đã thay đổi, vui lòng xem lại thẻ.",
                 )
             if draft.status == "CANCELLED":
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="DRAFT_CANCELLED",
                     message="Bản nháp đã bị hủy.",
                 )
             if draft.status == "EXPIRED" or draft.expires_at <= now:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="DRAFT_EXPIRED",
                     message="Bản nháp đã hết hạn 10 phút.",
@@ -417,7 +468,7 @@ async def _register_t1(
                 )
             ).scalar_one_or_none()
             if other_pending is not None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=409,
                     code="DRAFT_CONFIRMATION_PENDING",
                     message="Bản nháp đang có một yêu cầu xác nhận khác chờ xử lý.",
@@ -443,6 +494,8 @@ async def _register_t1(
                     reason_code=None,
                     created_at=now,
                     finalized_at=None,
+                    authorization_kind=authorization_kind,
+                    standing_mandate_id=standing_mandate_id,
                 )
             )
             await db.flush()
@@ -532,11 +585,26 @@ async def _execute_t2_transfer(
             ).scalar_one_or_none()
 
             if sess is None or draft is None or req is None or mandate is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=503,
                     code="CONFIRMATION_OUTCOME_UNAVAILABLE",
                     message="Không thể tải trạng thái xác nhận từ cơ sở dữ liệu.",
                 )
+
+            # Tiered Autonomy: lock the standing mandate after the per-tx mandate (lock order
+            # session -> draft -> confirmation -> mandate -> standing_mandate -> resources).
+            standing: StandingMandate | None = None
+            if req.standing_mandate_id is not None:
+                standing = (
+                    await db.execute(
+                        select(StandingMandate)
+                        .where(
+                            StandingMandate.session_id == session_id,
+                            StandingMandate.id == req.standing_mandate_id,
+                        )
+                        .with_for_update(read=True)
+                    )
+                ).scalar_one_or_none()
 
             now = await clock.db_clock(db)
             if (
@@ -970,6 +1038,40 @@ async def _execute_t2_transfer(
                     raise _SessionAuthLost()
                 raise _PolicyRejected(decision.reason_code)
 
+            if req.authorization_kind != "PIN":
+                if req.authorization_kind != "STANDING_MANDATE" or standing is None:
+                    raise _PolicyRejected("STANDING_MANDATE_INVALID")
+                try:
+                    sm_decision = evaluate_standing_mandate(
+                        now=now,
+                        signing_key=settings.mandate_hmac_key,
+                        expected_key_id=settings.mandate_key_id,
+                        session_id=session_id,
+                        session_subject_id=sess.subject_id,
+                        standing_mandate_id=standing.id,
+                        mandate_session_id=standing.session_id,
+                        mandate_subject_id=standing.subject_id,
+                        mandate_status=standing.status,
+                        mandate_operation=standing.operation,
+                        mandate_merchant_id=standing.merchant_id,
+                        mandate_bill_type=standing.bill_type,
+                        mandate_max_amount_vnd=int(standing.max_amount_vnd),
+                        mandate_key_id=standing.key_id,
+                        mandate_nonce=standing.nonce,
+                        mandate_mac=standing.mac,
+                        mandate_payload_schema_version=standing.payload_schema_version,
+                        mandate_created_at=standing.created_at,
+                        mandate_expires_at=standing.expires_at,
+                        draft_operation=ver_row.operation,
+                        draft_merchant_id=ver_row.merchant_id,
+                        draft_total_vnd=int(ver_row.total_vnd),
+                        merchant_verified=merchant.verified if merchant is not None else None,
+                    )
+                except Exception:
+                    raise _PolicyRejected("SECURITY_CHECK_UNAVAILABLE") from None
+                if sm_decision.decision != "ALLOW":
+                    raise _PolicyRejected(sm_decision.reason_code)
+
             total = ver_row.total_vnd
             new_src_bal = src_wallet.balance_vnd - total
             new_dst_bal = dst_wallet.balance_vnd + total
@@ -1076,7 +1178,16 @@ async def _execute_t2_transfer(
                     policy_version=POLICY_VERSION,
                     snapshot_hash=ver_row.snapshot_hash,
                     transaction_id=tx_id,
-                    safe_metadata={"operation": ver_row.operation, "draftVersion": ver_row.version},
+                    safe_metadata={
+                        "operation": ver_row.operation,
+                        "draftVersion": ver_row.version,
+                        "authorizationKind": req.authorization_kind,
+                        **(
+                            {"standingMandateId": str(req.standing_mandate_id)}
+                            if req.standing_mandate_id is not None
+                            else {}
+                        ),
+                    },
                     created_at=now,
                 ),
                 SecurityEvent(
@@ -1116,10 +1227,10 @@ async def _execute_t2_transfer(
                         sender_display_name=(
                             sender_user.display_name
                             if sender_user is not None
-                            else "Người dùng TrustPay"
+                            else "Người dùng S.H.I.E.L.D"
                         ),
                         sender_email=(
-                            sender_user.email if sender_user is not None else "guest@trustpay.local"
+                            sender_user.email if sender_user is not None else "guest@shield.local"
                         ),
                         source_session_id=session_id,
                         source_transaction_id=tx_id,
@@ -1188,7 +1299,7 @@ async def _finalize_t3_failure(
             ).scalar_one_or_none()
 
             if draft is None or req is None or mandate is None:
-                raise TrustPayError(
+                raise ShieldError(
                     status_code=503,
                     code="CONFIRMATION_OUTCOME_UNAVAILABLE",
                     message="Không thể chốt kết quả xác nhận.",
@@ -1269,7 +1380,7 @@ async def confirm_draft(
     demo_pin: str,
 ) -> tuple[int, dict[str, Any]]:
     if not settings.public_confirm_enabled:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=503,
             code="API_UNAVAILABLE",
             message="Đường ghi xác nhận giao dịch công khai đang tạm khóa ở giai đoạn kiểm thử.",
@@ -1295,7 +1406,7 @@ async def confirm_draft(
             key_digest=key_digest,
         )
     except SQLAlchemyError:
-        raise TrustPayError(
+        raise ShieldError(
             status_code=503,
             code="CONFIRMATION_OUTCOME_UNAVAILABLE",
             message="Không thể đăng ký yêu cầu xác nhận.",
@@ -1337,7 +1448,7 @@ async def confirm_draft(
             )
         except SQLAlchemyError:
             pass
-        raise TrustPayError(
+        raise ShieldError(
             status_code=401,
             code="AUTH_REQUIRED",
             message="Phiên demo không hợp lệ hoặc đã hết hạn.",
@@ -1352,7 +1463,7 @@ async def confirm_draft(
                 reason_code=rejected.reason_code,
             )
         except SQLAlchemyError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="CONFIRMATION_OUTCOME_UNAVAILABLE",
                 message="Chưa thể xác minh hoặc chốt kết quả xác nhận từ cơ sở dữ liệu.",
@@ -1370,7 +1481,7 @@ async def confirm_draft(
                 reason_code="TRANSACTION_ROLLED_BACK",
             )
         except SQLAlchemyError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="CONFIRMATION_OUTCOME_UNAVAILABLE",
                 message="Chưa thể xác minh hoặc chốt kết quả xác nhận từ cơ sở dữ liệu.",

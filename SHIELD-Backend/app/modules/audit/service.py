@@ -35,6 +35,16 @@ _SAFE_METADATA_KEYS = frozenset({
     "ledgerBalanced",
     "mandateStatus",
     "reason",
+    # Tiered Autonomy (30/11/2026): non-sensitive authorization trace (no MAC/nonce/key).
+    "authorizationKind",
+    "standingMandateId",
+    "autonomyTier",
+    "authorization",
+    "agentStepCount",
+    "billType",
+    "maxAmountVnd",
+    "replacedCount",
+    "revokedCount",
 })
 
 

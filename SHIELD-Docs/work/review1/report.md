@@ -31,18 +31,18 @@
 
 ## 2. Kết quả kiểm chứng đo được
 
-1. **Backend (`TrustPay-Backend`)**
+1. **Backend (`SHIELD-Backend`)**
    - `uv run ruff check app tests scripts` -> **0 lỗi**
    - `uv run mypy app tests scripts` -> **0 lỗi (`96` source files)**
    - `uv run pytest -v tests/architecture tests/unit tests/contract tests/integration` (chạy trên PG16 thực) -> **`57 passed in 42.13s`** (`47` ca nền M1–M4 + `10` ca unit/integration mới cho Review 1: single semaphore limit 1/2/timeout, `sanitize_slots`, validator redaction unicode & uniqueness, `QUERY` 5 nhánh, reconciliation dry_run/commit error/contention, `ToolGateway` strict & `AI-CLR-13` qua ranh giới tháng, default IP session quota `10` -> `429` ở lần `11`).
-2. **Arena validator (`TrustPay-Arena`)**
-   - `uv run --project TrustPay-Arena python TrustPay-Arena/exporter/validate_report.py TrustPay-Contracts/examples/arena-report-empty-valid.json` -> **exit `0`**.
+2. **Arena validator (`SHIELD-Arena`)**
+   - `uv run --project SHIELD-Arena python SHIELD-Arena/exporter/validate_report.py SHIELD-Contracts/examples/arena-report-empty-valid.json` -> **exit `0`**.
    - Bộ unit test `test_arena_validator.py` -> pass toàn bộ trong `57 passed`.
-3. **Infrastructure & Isolation (`TrustPay-Infrastructure`)**
-   - `bash TrustPay-Infrastructure/scripts/check-isolation.sh` (chạy lại sau edit cuối cùng) -> `[OK] Public isolation gate passed`.
-   - `bash TrustPay-Infrastructure/scripts/test-check-isolation.sh` -> **exit `0` (`3/3` ca: clean / synthetic marker / missing input)**.
-   - `bash TrustPay-Infrastructure/scripts/test-ec2-rollout.sh` -> **exit `0` (`4/4` ca: `happy_path`, `fail_stop_writer`, `fail_backup_verify`, `fail_migration`)**.
-4. **Frontend & E2E (`TrustPay-Frontend`, chạy sau lần sửa cuối cùng tại `TrustPay-Frontend/`)**
+3. **Infrastructure & Isolation (`SHIELD-Infrastructure`)**
+   - `bash SHIELD-Infrastructure/scripts/check-isolation.sh` (chạy lại sau edit cuối cùng) -> `[OK] Public isolation gate passed`.
+   - `bash SHIELD-Infrastructure/scripts/test-check-isolation.sh` -> **exit `0` (`3/3` ca: clean / synthetic marker / missing input)**.
+   - `bash SHIELD-Infrastructure/scripts/test-ec2-rollout.sh` -> **exit `0` (`4/4` ca: `happy_path`, `fail_stop_writer`, `fail_backup_verify`, `fail_migration`)**.
+4. **Frontend & E2E (`SHIELD-Frontend`, chạy sau lần sửa cuối cùng tại `SHIELD-Frontend/`)**
    - `pnpm exec eslint .` -> **0 lỗi**.
    - `pnpm exec tsc --noEmit` -> **0 lỗi**.
    - `NEXT_PUBLIC_MOCK_API=false pnpm build` -> **thành công (`Next.js 16.4.6 (Turbopack)`, `10/10` routes)**.
@@ -54,48 +54,48 @@
 ## 3. Danh sách tệp đã sửa / tạo trong Review 1
 
 ### Mã nguồn & Kiểm thử Backend / Datasets / Arena
-- [app/api/v1/voice.py](../../../TrustPay-Backend/app/api/v1/voice.py)
-- [app/modules/agent/providers/gemini.py](../../../TrustPay-Backend/app/modules/agent/providers/gemini.py)
-- [app/modules/speech/providers/gemini_stt.py](../../../TrustPay-Backend/app/modules/speech/providers/gemini_stt.py)
-- [app/modules/speech/providers/azure_tts.py](../../../TrustPay-Backend/app/modules/speech/providers/azure_tts.py)
-- [app/modules/agentshield/guardian.py](../../../TrustPay-Backend/app/modules/agentshield/guardian.py)
-- [app/modules/conversation/service.py](../../../TrustPay-Backend/app/modules/conversation/service.py)
-- [app/modules/agent/nodes.py](../../../TrustPay-Backend/app/modules/agent/nodes.py)
-- [app/modules/agent/providers/mock.py](../../../TrustPay-Backend/app/modules/agent/providers/mock.py)
-- [app/modules/transaction/reconciliation.py](../../../TrustPay-Backend/app/modules/transaction/reconciliation.py)
-- [app/modules/agentshield/gateway.py](../../../TrustPay-Backend/app/modules/agentshield/gateway.py)
-- [tests/unit/test_live_adapters.py](../../../TrustPay-Backend/tests/unit/test_live_adapters.py)
-- [tests/unit/test_privacy_guardian.py](../../../TrustPay-Backend/tests/unit/test_privacy_guardian.py)
-- [tests/unit/test_arena_validator.py](../../../TrustPay-Backend/tests/unit/test_arena_validator.py)
-- [tests/contract/test_datasets.py](../../../TrustPay-Backend/tests/contract/test_datasets.py)
-- [tests/integration/test_r1_review1_regressions_pg.py](../../../TrustPay-Backend/tests/integration/test_r1_review1_regressions_pg.py)
-- [TrustPay-Datasets/arena-fixtures.v1.json](../../../TrustPay-Datasets/arena-fixtures.v1.json)
-- [TrustPay-Datasets/ai-vietnamese-eval.v1.json](../../../TrustPay-Datasets/ai-vietnamese-eval.v1.json)
-- [TrustPay-Arena/exporter/validate_report.py](../../../TrustPay-Arena/exporter/validate_report.py)
+- [app/api/v1/voice.py](../../../SHIELD-Backend/app/api/v1/voice.py)
+- [app/modules/agent/providers/gemini.py](../../../SHIELD-Backend/app/modules/agent/providers/gemini.py)
+- [app/modules/speech/providers/gemini_stt.py](../../../SHIELD-Backend/app/modules/speech/providers/gemini_stt.py)
+- [app/modules/speech/providers/azure_tts.py](../../../SHIELD-Backend/app/modules/speech/providers/azure_tts.py)
+- [app/modules/agentshield/guardian.py](../../../SHIELD-Backend/app/modules/agentshield/guardian.py)
+- [app/modules/conversation/service.py](../../../SHIELD-Backend/app/modules/conversation/service.py)
+- [app/modules/agent/nodes.py](../../../SHIELD-Backend/app/modules/agent/nodes.py)
+- [app/modules/agent/providers/mock.py](../../../SHIELD-Backend/app/modules/agent/providers/mock.py)
+- [app/modules/transaction/reconciliation.py](../../../SHIELD-Backend/app/modules/transaction/reconciliation.py)
+- [app/modules/agentshield/gateway.py](../../../SHIELD-Backend/app/modules/agentshield/gateway.py)
+- [tests/unit/test_live_adapters.py](../../../SHIELD-Backend/tests/unit/test_live_adapters.py)
+- [tests/unit/test_privacy_guardian.py](../../../SHIELD-Backend/tests/unit/test_privacy_guardian.py)
+- [tests/unit/test_arena_validator.py](../../../SHIELD-Backend/tests/unit/test_arena_validator.py)
+- [tests/contract/test_datasets.py](../../../SHIELD-Backend/tests/contract/test_datasets.py)
+- [tests/integration/test_r1_review1_regressions_pg.py](../../../SHIELD-Backend/tests/integration/test_r1_review1_regressions_pg.py)
+- [SHIELD-Datasets/arena-fixtures.v1.json](../../../SHIELD-Datasets/arena-fixtures.v1.json)
+- [SHIELD-Datasets/ai-vietnamese-eval.v1.json](../../../SHIELD-Datasets/ai-vietnamese-eval.v1.json)
+- [SHIELD-Arena/exporter/validate_report.py](../../../SHIELD-Arena/exporter/validate_report.py)
 
 ### Frontend & E2E
-- [TrustPay-Frontend/package.json](../../../TrustPay-Frontend/package.json)
-- [TrustPay-Frontend/pnpm-lock.yaml](../../../TrustPay-Frontend/pnpm-lock.yaml)
-- [TrustPay-Frontend/src/app/(workspace)/assistant/page.tsx](../../../TrustPay-Frontend/src/app/%28workspace%29/assistant/page.tsx)
-- [TrustPay-Frontend/src/components/layout/workspace-shell.tsx](../../../TrustPay-Frontend/src/components/layout/workspace-shell.tsx)
-- [TrustPay-Frontend/src/features/arena/arena-viewer.tsx](../../../TrustPay-Frontend/src/features/arena/arena-viewer.tsx)
-- [TrustPay-Frontend/e2e/r1-review1-regressions.spec.ts](../../../TrustPay-Frontend/e2e/r1-review1-regressions.spec.ts)
+- [SHIELD-Frontend/package.json](../../../SHIELD-Frontend/package.json)
+- [SHIELD-Frontend/pnpm-lock.yaml](../../../SHIELD-Frontend/pnpm-lock.yaml)
+- [SHIELD-Frontend/src/app/(workspace)/assistant/page.tsx](../../../SHIELD-Frontend/src/app/%28workspace%29/assistant/page.tsx)
+- [SHIELD-Frontend/src/components/layout/workspace-shell.tsx](../../../SHIELD-Frontend/src/components/layout/workspace-shell.tsx)
+- [SHIELD-Frontend/src/features/arena/arena-viewer.tsx](../../../SHIELD-Frontend/src/features/arena/arena-viewer.tsx)
+- [SHIELD-Frontend/e2e/r1-review1-regressions.spec.ts](../../../SHIELD-Frontend/e2e/r1-review1-regressions.spec.ts)
 
 ### Infrastructure & CI/CD
-- [TrustPay-Infrastructure/scripts/check-isolation.sh](../../../TrustPay-Infrastructure/scripts/check-isolation.sh)
-- [TrustPay-Infrastructure/scripts/test-check-isolation.sh](../../../TrustPay-Infrastructure/scripts/test-check-isolation.sh)
-- [TrustPay-Infrastructure/Caddyfile.maintenance](../../../TrustPay-Infrastructure/Caddyfile.maintenance)
-- [TrustPay-Infrastructure/scripts/ec2-rollout.sh](../../../TrustPay-Infrastructure/scripts/ec2-rollout.sh)
-- [TrustPay-Infrastructure/scripts/test-ec2-rollout.sh](../../../TrustPay-Infrastructure/scripts/test-ec2-rollout.sh)
+- [SHIELD-Infrastructure/scripts/check-isolation.sh](../../../SHIELD-Infrastructure/scripts/check-isolation.sh)
+- [SHIELD-Infrastructure/scripts/test-check-isolation.sh](../../../SHIELD-Infrastructure/scripts/test-check-isolation.sh)
+- [SHIELD-Infrastructure/Caddyfile.maintenance](../../../SHIELD-Infrastructure/Caddyfile.maintenance)
+- [SHIELD-Infrastructure/scripts/ec2-rollout.sh](../../../SHIELD-Infrastructure/scripts/ec2-rollout.sh)
+- [SHIELD-Infrastructure/scripts/test-ec2-rollout.sh](../../../SHIELD-Infrastructure/scripts/test-ec2-rollout.sh)
 - [.github/workflows/ci.yml](../../../.github/workflows/ci.yml)
 - [.github/workflows/release-images.yml](../../../.github/workflows/release-images.yml)
 
 ### Tài liệu & Nhật ký
-- [TrustPay-Docs/09. Deployment infrastructure.md](../../09.%20Deployment%20infrastructure.md#L112-L114)
-- [TrustPay-Docs/work/review1/R1-01.md](R1-01.md) .. [R1-13.md](R1-13.md)
-- [TrustPay-Docs/work/review1/README.md](README.md)
-- [TrustPay-Docs/work/README.md](../README.md)
-- [TrustPay-Docs/work/review1/report.md](report.md)
+- [SHIELD-Docs/09. Deployment infrastructure.md](../../09.%20Deployment%20infrastructure.md#L112-L114)
+- [SHIELD-Docs/work/review1/R1-01.md](R1-01.md) .. [R1-13.md](R1-13.md)
+- [SHIELD-Docs/work/review1/README.md](README.md)
+- [SHIELD-Docs/work/README.md](../README.md)
+- [SHIELD-Docs/work/review1/report.md](report.md)
 
 ---
 

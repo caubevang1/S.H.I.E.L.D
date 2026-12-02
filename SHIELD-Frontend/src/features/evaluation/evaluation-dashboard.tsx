@@ -23,7 +23,8 @@ const EVALUATION_TRACKS = [
     icon: Mic,
     status: "Live Gate M4 đã mở khóa · Bộ 12–20 clip tại M6",
     metrics: [
-      { label: "Gemini STT WebM/Opus (Live Gate M4)", value: "5/5 đạt (p50 ~3,5s)" },
+      { label: "OpenAI gpt-4o-mini-transcribe WebM/Opus (02/12)", value: "4/4 đạt (p50 ~1,1s)" },
+      { label: "Gemini STT WebM/Opus (dự phòng · Live Gate M4)", value: "5/5 đạt (p50 ~3,5s)" },
       { label: "Azure TTS vi-VN-HoaiMyNeural (Live Gate M4)", value: "4/4 đạt" },
       { label: "WER / Độ chuẩn số tiền 12–20 clip chính thức", value: "Chưa đo" },
     ],
@@ -35,8 +36,8 @@ const EVALUATION_TRACKS = [
     status: "Ngưỡng mục tiêu: Confirm ≤ 1,5s · Text ≤ 8s · Voice ≤ 6s",
     metrics: [
       { label: "Q-04 · Xác nhận ghi sổ PostgreSQL", value: "Chưa đo trên tải chính thức" },
-      { label: "Q-05 · Lượt chat Gemini Flash-Lite (Live Gate M4)", value: "5/5 đạt (p50 ~1,4s)" },
-      { label: "Q-06 · Lượt STT WebM/Opus (Live Gate M4)", value: "5/5 đạt (p50 ~3,5s)" },
+      { label: "Q-05 · Lượt gọi GPT‑6 Luna (smoke 19/19 · 02/12)", value: "p50 ~1,5s · p95 ~2,5s" },
+      { label: "Q-06 · Lượt STT WebM/Opus (OpenAI · 02/12)", value: "4/4 đạt (p50 ~1,1s)" },
     ],
   },
   {

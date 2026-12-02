@@ -8,13 +8,13 @@ from types import ModuleType
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-VALIDATOR_PATH = REPO_ROOT / "TrustPay-Arena" / "exporter" / "validate_report.py"
+VALIDATOR_PATH = REPO_ROOT / "SHIELD-Arena" / "exporter" / "validate_report.py"
 
 
 def _load_validator() -> ModuleType:
     import sys
 
-    spec = importlib.util.spec_from_file_location("trustpay_arena_validate_report", VALIDATOR_PATH)
+    spec = importlib.util.spec_from_file_location("shield_arena_validate_report", VALIDATOR_PATH)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
@@ -69,7 +69,7 @@ def test_arena_validator_accepts_empty_and_paired_reports_and_reports_missing_pa
     tmp_path: Path,
 ) -> None:
     mod = _load_validator()
-    empty_file = REPO_ROOT / "TrustPay-Contracts" / "examples" / "arena-report-empty-valid.json"
+    empty_file = REPO_ROOT / "SHIELD-Contracts" / "examples" / "arena-report-empty-valid.json"
     summary_empty = mod.inspect_arena_report(empty_file)
     assert summary_empty.run_count == 0
     assert summary_empty.missing_pairs == ()

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://trustpay.local/schemas/voice.v1.schema.json",
-  "title": "TrustPay Voice Contracts v1",
+  "$id": "https://shield.local/schemas/voice.v1.schema.json",
+  "title": "S.H.I.E.L.D Voice Contracts v1",
   "$defs": {
     "Uuid": {
       "type": "string",

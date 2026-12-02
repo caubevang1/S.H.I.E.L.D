@@ -63,7 +63,7 @@ def wait_for_pg_lock_waiter(
     expected_count: int = 1,
     timeout_s: float = 5.0,
 ) -> None:
-    """Poll pg_locks until trustpay_runtime has an ungranted (waiting) PG lock."""
+    """Poll pg_locks until shield_runtime has an ungranted (waiting) PG lock."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         with migrator_engine.connect() as conn:
@@ -74,7 +74,7 @@ def wait_for_pg_lock_waiter(
                         SELECT count(*)
                           FROM pg_locks l
                           JOIN pg_stat_activity a ON a.pid = l.pid
-                         WHERE a.usename = 'trustpay_runtime'
+                         WHERE a.usename = 'shield_runtime'
                            AND NOT l.granted
                            AND l.pid <> pg_backend_pid()
                         """
@@ -94,7 +94,11 @@ def assert_financial_oracle(migrator_engine: Engine, session_id: UUID | None = N
     params: dict[str, object] = {"sid": session_id}
 
     with migrator_engine.connect() as conn:
-        # 1. Wallet balance conservation: balance_vnd = opening + sum(CREDIT) - sum(DEBIT), >= 0
+        # 1. Wallet balance conservation:
+        #    balance_vnd = opening + sum(CREDIT) - sum(DEBIT) + top-ups + P2P received, >= 0.
+        #    Top-ups (wallet_topups) and the recipient leg of a P2P transfer
+        #    (p2p_incoming_transfers) are, by design, recorded outside ledger_entries
+        #    (migration 0004), so they are external inflows the oracle must account for.
         wallet_rows = conn.execute(
             text(
                 """
@@ -108,10 +112,24 @@ def assert_financial_oracle(migrator_engine: Engine, session_id: UUID | None = N
                        ) AS credits,
                        COALESCE(
                            SUM(le.amount_vnd) FILTER (WHERE le.direction = 'DEBIT'), 0
-                       ) AS debits
+                       ) AS debits,
+                       COALESCE(MAX(tu.total_vnd), 0) AS topups,
+                       COALESCE(MAX(pi.total_vnd), 0) AS p2p_in
                   FROM wallets w
                   LEFT JOIN ledger_entries le
                     ON le.session_id = w.session_id AND le.wallet_id = w.id
+                  LEFT JOIN (
+                        SELECT session_id, wallet_id, SUM(amount_vnd) AS total_vnd
+                          FROM wallet_topups
+                         GROUP BY session_id, wallet_id
+                  ) tu ON tu.session_id = w.session_id AND tu.wallet_id = w.id
+                  LEFT JOIN (
+                        SELECT recipient_session_id, recipient_wallet_id,
+                               SUM(amount_vnd) AS total_vnd
+                          FROM p2p_incoming_transfers
+                         GROUP BY recipient_session_id, recipient_wallet_id
+                  ) pi ON pi.recipient_session_id = w.session_id
+                      AND pi.recipient_wallet_id = w.id
                  WHERE (CAST(:sid AS uuid) IS NULL OR w.session_id = CAST(:sid AS uuid))
                  GROUP BY w.session_id, w.id, w.kind, w.opening_balance_vnd, w.balance_vnd
                 """
@@ -129,13 +147,14 @@ def assert_financial_oracle(migrator_engine: Engine, session_id: UUID | None = N
             bal_i = int(row[4])
             credits_i = int(row[5])
             debits_i = int(row[6])
+            inflow_i = int(row[7]) + int(row[8])
             assert bal_i >= 0, f"Oracle violation: negative wallet balance {wid} ({bal_i})"
-            assert bal_i == opening_i + credits_i - debits_i, (
+            assert bal_i == opening_i + credits_i - debits_i + inflow_i, (
                 f"Oracle violation: wallet {wid} ({kind}) balance {bal_i} != "
-                f"{opening_i} + {credits_i} - {debits_i}"
+                f"{opening_i} + {credits_i} - {debits_i} + external inflow {inflow_i}"
             )
             prev_open, prev_cur = session_totals.get(sid, (0, 0))
-            session_totals[sid] = (prev_open + opening_i, prev_cur + bal_i)
+            session_totals[sid] = (prev_open + opening_i + inflow_i, prev_cur + bal_i)
 
         # 2. Per-session total VND conservation
         for sid, (tot_open, tot_cur) in session_totals.items():

@@ -24,7 +24,7 @@ ORIGIN = "https://localhost"
 
 
 def _csrf() -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-TrustPay-Request": "web"}
+    return {"Origin": ORIGIN, "X-Shield-Request": "web"}
 
 
 def _settings(db_url: str) -> Settings:
@@ -35,7 +35,7 @@ def _settings(db_url: str) -> Settings:
         cookie_secure=True,
         expose_openapi=False,
         enable_internal_readyz=True,
-        expected_alembic_revision="0005_daily_assistant_usage",
+        expected_alembic_revision="0006_standing_mandates",
         public_confirm_enabled=True,
         seed_profile="STANDARD_10M",
         mandate_hmac_key="m4-vt08-integration-hmac-key-32-bytes!",
@@ -75,7 +75,7 @@ async def test_vt08_migration_0002_to_0003_upgrade_and_cart_items_grants() -> No
                         """
                         SELECT privilege_type, column_name
                           FROM information_schema.column_privileges
-                         WHERE grantee = 'trustpay_runtime'
+                         WHERE grantee = 'shield_runtime'
                            AND table_name = 'cart_items'
                            AND privilege_type = 'UPDATE'
                         """
@@ -90,7 +90,7 @@ async def test_vt08_migration_0002_to_0003_upgrade_and_cart_items_grants() -> No
                 has_delete: object = rconn.execute(
                     text(
                         """
-                        SELECT has_table_privilege('trustpay_runtime', 'cart_items', 'DELETE')
+                        SELECT has_table_privilege('shield_runtime', 'cart_items', 'DELETE')
                         """
                     )
                 ).scalar_one()

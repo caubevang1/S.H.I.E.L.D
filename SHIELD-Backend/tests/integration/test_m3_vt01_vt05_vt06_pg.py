@@ -18,13 +18,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from tests.integration.financial_oracle import SteppableDbClock, assert_financial_oracle
-from tests.integration.pg_harness import disposable_pg16_database
+from tests.integration.pg_harness import disposable_pg16_database, session_row_for_client
 
 ORIGIN = "https://localhost"
 
 
 def _csrf() -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-TrustPay-Request": "web"}
+    return {"Origin": ORIGIN, "X-Shield-Request": "web"}
 
 
 def _build_settings(db_url: str, *, rate_limit_max: int = 50) -> Settings:
@@ -35,7 +35,7 @@ def _build_settings(db_url: str, *, rate_limit_max: int = 50) -> Settings:
         cookie_secure=True,
         expose_openapi=False,
         enable_internal_readyz=True,
-        expected_alembic_revision="0005_daily_assistant_usage",
+        expected_alembic_revision="0006_standing_mandates",
         public_confirm_enabled=True,
         seed_profile="STANDARD_10M",
         mandate_hmac_key="m3-integration-test-hmac-key-32-bytes!!",
@@ -239,7 +239,7 @@ async def test_vt01_bola_isolation_cursor_tampering_ttl_and_reset(
 
                     # Reset revokes old cookie but preserves committed receipts/txs in DB
                     clock_ctl.pin(t0 + timedelta(seconds=10))
-                    old_a_cookie = client_a.cookies.get("__Host-trustpay_sid")
+                    old_a_cookie = client_a.cookies.get("__Host-shield_sid")
                     assert old_a_cookie
                     r_reset = await client_a.post("/api/v1/demo/reset", headers=_csrf())
                     assert r_reset.status_code == 200
@@ -252,7 +252,7 @@ async def test_vt01_bola_isolation_cursor_tampering_ttl_and_reset(
 
                     # Old cookie is revoked -> 401
                     async with AsyncClient(transport=transport, base_url=ORIGIN) as stale_client:
-                        stale_client.cookies.set("__Host-trustpay_sid", old_a_cookie)
+                        stale_client.cookies.set("__Host-shield_sid", old_a_cookie)
                         r_stale = await stale_client.get("/api/v1/wallet")
                         assert r_stale.status_code == 401
                         assert r_stale.json()["error"]["code"] == "AUTH_REQUIRED"
@@ -330,10 +330,7 @@ async def test_vt05_amount_bounds_patch_versioning_and_cancel(
                     assert r_patch_over.json()["error"]["code"] == "OVER_LIMIT"
 
                     gateway = ToolGateway(app.state.session_factory)
-                    with migrator_engine.connect() as mconn:
-                        sid_row = mconn.execute(
-                            text("SELECT id, subject_id FROM demo_sessions LIMIT 1")
-                        ).one()
+                    sid_row = session_row_for_client(migrator_engine, client)
                     ctx = AuthenticatedContext(
                         session_id=sid_row[0],
                         subject_id=sid_row[1],
@@ -341,9 +338,9 @@ async def test_vt05_amount_bounds_patch_versioning_and_cancel(
                         correlation_id=uuid4(),
                         request_deadline_monotonic=1e12,
                     )
-                    from app.core.errors import TrustPayError
+                    from app.core.errors import ShieldError
 
-                    with pytest.raises(TrustPayError) as gw_over:
+                    with pytest.raises(ShieldError) as gw_over:
                         await gateway.propose_draft(
                             ctx,
                             operation="TRANSFER",
@@ -359,7 +356,7 @@ async def test_vt05_amount_bounds_patch_versioning_and_cancel(
                             json={"expectedVersion": 1, "amountVnd": bad_val},
                         )
                         assert r_bad.status_code in (400, 422)
-                        with pytest.raises(TrustPayError):
+                        with pytest.raises(ShieldError):
                             await gateway.propose_draft(
                                 ctx,
                                 operation="TRANSFER",
@@ -619,12 +616,14 @@ async def test_vt06_ttl_boundaries_mandate_integrity_snapshot_and_fail_closed(
 
                     # 4. Contact version bump & target_wallet_id drift between draft and confirm
                     d_drift_ver, _ = await _create_draft(client, conv_id, "Chuyển cho An 50 nghìn")
+                    own_sid = session_row_for_client(migrator_engine, client)[0]
                     with migrator_engine.begin() as mconn:
                         mconn.execute(
                             text(
                                 "UPDATE contacts SET version = version + 1 "
-                                "WHERE display_name = 'An'"
-                            )
+                                "WHERE display_name = 'An' AND session_id = :sid"
+                            ),
+                            {"sid": own_sid},
                         )
                     r_ver_drift = await client.post(
                         f"/api/v1/drafts/{d_drift_ver}/confirm",
@@ -645,15 +644,16 @@ async def test_vt06_ttl_boundaries_mandate_integrity_snapshot_and_fail_closed(
                         other_payee_wallet: UUID = mconn.execute(
                             text(
                                 "SELECT target_wallet_id FROM contacts "
-                                "WHERE display_name = 'Bình' LIMIT 1"
-                            )
+                                "WHERE display_name = 'Bình' AND session_id = :sid"
+                            ),
+                            {"sid": own_sid},
                         ).scalar_one()
                         mconn.execute(
                             text(
                                 "UPDATE contacts SET target_wallet_id = :w "
-                                "WHERE display_name = 'An'"
+                                "WHERE display_name = 'An' AND session_id = :sid"
                             ),
-                            {"w": other_payee_wallet},
+                            {"w": other_payee_wallet, "sid": own_sid},
                         )
                     r_w_drift = await client.post(
                         f"/api/v1/drafts/{d_drift_wallet}/confirm",

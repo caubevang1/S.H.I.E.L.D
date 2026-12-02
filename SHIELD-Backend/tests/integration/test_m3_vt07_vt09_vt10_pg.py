@@ -23,13 +23,13 @@ from tests.integration.financial_oracle import (
     assert_financial_oracle,
     wait_for_pg_lock_waiter,
 )
-from tests.integration.pg_harness import disposable_pg16_database
+from tests.integration.pg_harness import disposable_pg16_database, session_row_for_client
 
 ORIGIN = "https://localhost"
 
 
 def _csrf() -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-TrustPay-Request": "web"}
+    return {"Origin": ORIGIN, "X-Shield-Request": "web"}
 
 
 def _settings(db_url: str) -> Settings:
@@ -40,7 +40,7 @@ def _settings(db_url: str) -> Settings:
         cookie_secure=True,
         expose_openapi=False,
         enable_internal_readyz=True,
-        expected_alembic_revision="0005_daily_assistant_usage",
+        expected_alembic_revision="0006_standing_mandates",
         public_confirm_enabled=True,
         seed_profile="STANDARD_10M",
         mandate_hmac_key="m3-concurrency-test-hmac-key-32-bytes!!",
@@ -784,10 +784,7 @@ async def test_vt09_idempotency_crash_recovery_reconciliation_and_t3_unavailable
 
                     # 2. Crash after T1 (PENDING): GET status, replay 202, reconciliation CLI
                     d_crash = await _create_draft(client, conv_id, "Chuyển cho Bình 150 nghìn")
-                    with migrator_engine.connect() as mconn:
-                        sess_row = mconn.execute(
-                            text("SELECT id, subject_id, demo_pin_hash FROM demo_sessions LIMIT 1")
-                        ).one()
+                    sess_row = session_row_for_client(migrator_engine, client)
                     crash_key = str(uuid4())
                     t1_req_id, _ = await confirm_service._register_t1(
                         app.state.session_factory,
@@ -970,10 +967,7 @@ async def test_vt10_receipt_authority_and_runtime_immutability(
 
                     d_exp = await _create_draft(client, conv_id, "Chuyển cho Bình 50 nghìn")
                     d_pend = await _create_draft(client, conv_id, "Chuyển cho Bình 50 nghìn")
-                    with migrator_engine.connect() as mconn:
-                        sess_row = mconn.execute(
-                            text("SELECT id, subject_id, demo_pin_hash FROM demo_sessions LIMIT 1")
-                        ).one()
+                    sess_row = session_row_for_client(migrator_engine, client)
                     await confirm_service._register_t1(
                         app.state.session_factory,
                         settings=app.state.settings,
@@ -995,7 +989,7 @@ async def test_vt10_receipt_authority_and_runtime_immutability(
                     assert len(txs) == 2
                     assert all(t["status"] == "SUCCEEDED" for t in txs)
 
-            # trustpay_runtime denied UPDATE / DELETE / TRUNCATE on all 6 immutable tables
+            # shield_runtime denied UPDATE / DELETE / TRUNCATE on all 6 immutable tables
             immutable_statements = (
                 "UPDATE draft_versions SET amount_vnd = 1",
                 "DELETE FROM draft_versions",

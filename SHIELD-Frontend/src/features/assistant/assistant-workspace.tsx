@@ -20,6 +20,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ShieldGlassBoxDrawer } from "@/features/shield/shield-glassbox-drawer";
+import {
+  AUTOPAY_QUERY_KEY,
+  AutopaySetupCard,
+  MandateCheckBanner,
+  MandateExecutionBadge,
+} from "@/features/autopay/autopay-cards";
 import { useAssistantEntry } from "@/features/assistant/assistant-entry";
 import { AssistantDockSpace, ChatComposer } from "@/features/assistant/chat-composer";
 import { ConversationThread, type ChatMessage } from "@/features/assistant/conversation-thread";
@@ -28,8 +34,8 @@ import { usePreference } from "@/features/account/preferences";
 import { SpendingPlanCard } from "@/features/steward/spending-plan-card";
 import { DraftReview } from "@/features/transactions/draft-review";
 import { TransactionReceiptCard } from "@/features/transactions/transaction-receipt-card";
-import { trustPayClient } from "@/lib/api/client";
-import { TrustPayApiError, mapReasonToVietnamese } from "@/lib/api/errors";
+import { shieldClient } from "@/lib/api/client";
+import { ShieldApiError, mapReasonToVietnamese } from "@/lib/api/errors";
 import type {
   ConfirmationResult,
   ContactOption,
@@ -182,6 +188,8 @@ export function AssistantWorkspace() {
   const [recovery, setRecovery] = useState<RecoveryTracker | null>(null);
   const [isPollingRecovery, setIsPollingRecovery] = useState(false);
   const [confirmedResult, setConfirmedResult] = useState<ConfirmationResult | null>(null);
+  // Tiered Autonomy: receipts of bills paid inside a standing mandate, keyed by reply id.
+  const [mandateReceipts, setMandateReceipts] = useState<Record<string, ReceiptDto>>({});
 
   const recoveryAbortRef = useRef<AbortController | null>(null);
   const recoveryInFlightRef = useRef(false);
@@ -200,13 +208,13 @@ export function AssistantWorkspace() {
 
   const draftQuery = useQuery({
     queryKey: ["draft", activeDraftId],
-    queryFn: () => trustPayClient.getDraft(activeDraftId!),
+    queryFn: () => shieldClient.getDraft(activeDraftId!),
     enabled: Boolean(activeDraftId),
   });
 
   const contactsQuery = useQuery({
     queryKey: ["contacts"],
-    queryFn: () => trustPayClient.getContacts(),
+    queryFn: () => shieldClient.getContacts(),
     enabled: editOpen && activeDraftId !== null,
   });
 
@@ -233,7 +241,7 @@ export function AssistantWorkspace() {
     if (conversationId) {
       return conversationId;
     }
-    const created = await trustPayClient.createConversation();
+    const created = await shieldClient.createConversation();
     setConversationId(created.conversationId);
     return created.conversationId;
   }
@@ -259,10 +267,10 @@ export function AssistantWorkspace() {
 
   async function syncCommittedReceiptFromDraft(draftId: string) {
     try {
-      const latest = await trustPayClient.getDraft(draftId);
+      const latest = await shieldClient.getDraft(draftId);
       queryClient.setQueryData(["draft", draftId], latest);
       if (latest.status === "SUCCEEDED" && latest.transactionId) {
-        const tx = await trustPayClient.getTransaction(latest.transactionId);
+        const tx = await shieldClient.getTransaction(latest.transactionId);
         applyConfirmedSuccess({
           operation: latest.operation,
           draftId: latest.draftId,
@@ -281,7 +289,7 @@ export function AssistantWorkspace() {
   const sendTurnMutation = useMutation({
     mutationFn: async (params: { text: string; selectedContactId?: string }) => {
       const cid = await ensureConversationId();
-      return trustPayClient.sendMessage(cid, {
+      return shieldClient.sendMessage(cid, {
         text: params.text,
         selectedContactId: params.selectedContactId,
       });
@@ -308,8 +316,25 @@ export function AssistantWorkspace() {
           contactOptions: res.contactOptions,
           riskSignals: res.riskSignals ?? [],
           shieldTraceSummary: res.shieldTraceSummary ?? null,
+          transactionId: res.transactionId,
+          autopayProposal: res.autopayProposal,
+          mandateExecution: res.mandateExecution,
+          mandateCheck: res.mandateCheck,
         },
       ]);
+      if (res.outcome === "EXECUTED_WITHIN_MANDATE" && res.transactionId) {
+        const replyId = res.responseId;
+        void shieldClient
+          .getTransaction(res.transactionId)
+          .then((tx) => setMandateReceipts((prev) => ({ ...prev, [replyId]: tx.receipt })))
+          .catch(() => undefined);
+        void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+        void queryClient.invalidateQueries({ queryKey: ["walletActivity"] });
+        void queryClient.invalidateQueries({ queryKey: ["walletBills"] });
+      }
+      if (res.outcome === "AUTOPAY_SETUP_READY" || res.outcome === "EXECUTED_WITHIN_MANDATE") {
+        void queryClient.invalidateQueries({ queryKey: AUTOPAY_QUERY_KEY });
+      }
       if (res.spendingPlan !== undefined) {
         setPlanReply(res.spendingPlan ? { responseId: res.responseId, plan: res.spendingPlan } : null);
       }
@@ -377,7 +402,7 @@ export function AssistantWorkspace() {
         throw new Error("Không có bản nháp");
       }
       if (draft.operation === "CINEMA_CHECKOUT") {
-        return trustPayClient.patchDraft(draft.draftId, {
+        return shieldClient.patchDraft(draft.draftId, {
           expectedVersion: draft.version,
           note: editNote.trim(),
           cartItems: editCartItems.map((item) => ({
@@ -387,7 +412,7 @@ export function AssistantWorkspace() {
         });
       }
       if (draft.operation === "PAY_BILL") {
-        return trustPayClient.patchDraft(draft.draftId, {
+        return shieldClient.patchDraft(draft.draftId, {
           expectedVersion: draft.version,
           note: editNote.trim(),
         });
@@ -395,7 +420,7 @@ export function AssistantWorkspace() {
       const parsedAmount = editAmount.trim() ? Number.parseInt(editAmount.trim(), 10) : undefined;
       const nextContactId =
         editContactId && editContactId !== draft.recipient.id ? editContactId : undefined;
-      return trustPayClient.patchDraft(draft.draftId, {
+      return shieldClient.patchDraft(draft.draftId, {
         expectedVersion: draft.version,
         note: editNote.trim(),
         contactId: nextContactId,
@@ -423,7 +448,7 @@ export function AssistantWorkspace() {
     onError: (err) => {
       const msg = err instanceof Error ? err.message : "Không thể cập nhật bản nháp.";
       setEditError(msg);
-      if (err instanceof TrustPayApiError && activeDraftId) {
+      if (err instanceof ShieldApiError && activeDraftId) {
         if (err.code === "SNAPSHOT_CHANGED") {
           void queryClient.invalidateQueries({ queryKey: ["draft", activeDraftId] });
         } else if (err.code === "DRAFT_ALREADY_SUCCEEDED") {
@@ -439,7 +464,7 @@ export function AssistantWorkspace() {
       if (!draft) {
         throw new Error("Không có bản nháp");
       }
-      return trustPayClient.cancelDraft(draft.draftId, draft.version);
+      return shieldClient.cancelDraft(draft.draftId, draft.version);
     },
     onMutate: () => {
       setDraftActionError(null);
@@ -458,7 +483,7 @@ export function AssistantWorkspace() {
     onError: (err) => {
       const msg = err instanceof Error ? err.message : "Không thể hủy bản nháp.";
       setDraftActionError(msg);
-      if (err instanceof TrustPayApiError && activeDraftId) {
+      if (err instanceof ShieldApiError && activeDraftId) {
         if (err.code === "SNAPSHOT_CHANGED") {
           void queryClient.invalidateQueries({ queryKey: ["draft", activeDraftId] });
         } else if (err.code === "DRAFT_ALREADY_SUCCEEDED") {
@@ -493,7 +518,7 @@ export function AssistantWorkspace() {
         }
         try {
           if (tracker.transactionId) {
-            const tx = await trustPayClient.getTransaction(
+            const tx = await shieldClient.getTransaction(
               tracker.transactionId,
               controller.signal
             );
@@ -512,7 +537,7 @@ export function AssistantWorkspace() {
             return;
           }
 
-          const statusRes = await trustPayClient.getConfirmationStatus(
+          const statusRes = await shieldClient.getConfirmationStatus(
             tracker.operation,
             tracker.idempotencyKey,
             controller.signal
@@ -539,7 +564,7 @@ export function AssistantWorkspace() {
           if (controller.signal.aborted) {
             return;
           }
-          if (err instanceof TrustPayApiError && err.status === 401) {
+          if (err instanceof ShieldApiError && err.status === 401) {
             return;
           }
           // 404/503/network NEVER concludes FAILED; keep UNKNOWN and offer manual GET check.
@@ -574,7 +599,7 @@ export function AssistantWorkspace() {
       // R1-07: Keep Demo PIN out of TanStack Query mutation variables/cache.
       const pin = pendingPinRef.current;
       pendingPinRef.current = "";
-      return trustPayClient.confirmDraft(
+      return shieldClient.confirmDraft(
         params.draft.draftId,
         params.idempotencyKey,
         {
@@ -612,7 +637,7 @@ export function AssistantWorkspace() {
       setDemoPin("");
       pendingPinRef.current = "";
       void queryClient.invalidateQueries({ queryKey: ["securityEvents"] });
-      if (err instanceof TrustPayApiError) {
+      if (err instanceof ShieldApiError) {
         if (err.status === 401) {
           setPinDraftKey(null);
           return;
@@ -728,10 +753,20 @@ export function AssistantWorkspace() {
     const turnRecovery = latestForDraft && recovery?.draftId === message.draftId ? recovery : null;
     const receipt = latestForDraft && confirmedResult?.draftId === message.draftId ? confirmedResult?.receipt : null;
     const review = latestForDraft && showDraft && activeDraftId === message.draftId;
-    if (!plan && !turnRecovery && !receipt && !review) return null;
+    const autopayProposal = message.outcome === "AUTOPAY_SETUP_READY" ? message.autopayProposal : undefined;
+    const mandateExecution = message.mandateExecution;
+    const mandateReceipt = mandateReceipts[message.id];
+    const mandateCheck = review ? message.mandateCheck : undefined;
+    if (!plan && !turnRecovery && !receipt && !review && !autopayProposal && !mandateExecution) {
+      return null;
+    }
 
     return (
       <div className="mt-2.5 space-y-2.5">
+        {autopayProposal && <AutopaySetupCard proposal={autopayProposal} seniorMode={seniorMode} />}
+        {mandateExecution && <MandateExecutionBadge execution={mandateExecution} />}
+        {mandateReceipt && <TransactionReceiptCard receipt={mandateReceipt} />}
+        {mandateCheck && <MandateCheckBanner check={mandateCheck} />}
         {plan && (
           <SpendingPlanCard
             plan={plan}

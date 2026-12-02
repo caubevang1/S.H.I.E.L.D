@@ -82,6 +82,36 @@ class ConfirmationRequest(Base):
     reason_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    authorization_kind: Mapped[str] = mapped_column(Text, nullable=False, default="PIN")
+    standing_mandate_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+
+
+class StandingMandate(Base):
+    """Tiered Autonomy (BR-31): user-signed, bounded pre-authorization for bill auto-pay."""
+
+    __tablename__ = "standing_mandates"
+
+    session_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    subject_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    operation: Mapped[str] = mapped_column(Text, nullable=False)
+    merchant_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    bill_type: Mapped[str] = mapped_column(Text, nullable=False)
+    max_amount_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    max_executions_per_bill: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    key_digest: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    fingerprint: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    key_id: Mapped[str] = mapped_column(Text, nullable=False)
+    nonce: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, unique=True)
+    mac: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    payload_schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoke_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Mandate(Base):

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sessionQueryKey, useCurrentUser } from "@/features/account/session";
-import { trustPayClient } from "@/lib/api/client";
+import { shieldClient } from "@/lib/api/client";
 
 export function AuthForm({ register = false }: { register?: boolean }) {
   const router = useRouter();
@@ -34,13 +34,13 @@ export function AuthForm({ register = false }: { register?: boolean }) {
     setError(null);
     try {
       const result = register
-        ? await trustPayClient.register({
+        ? await shieldClient.register({
             email,
             password,
             displayName: String(fields.get("displayName")).trim(),
             pin: String(fields.get("pin")),
           })
-        : await trustPayClient.login({ email, password });
+        : await shieldClient.login({ email, password });
       form.reset();
       await queryClient.cancelQueries();
       queryClient.clear();
@@ -59,7 +59,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
       <header className="space-y-1.5">
         <h1 className="text-[28px] font-bold tracking-tight text-foreground">{register ? "Tạo tài khoản" : "Đăng nhập"}</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          {register ? "Tạo tài khoản để mở ví và dùng Trợ lý AI." : "Dùng email đã đăng ký TrustPay."}
+          {register ? "Tạo tài khoản để mở ví và dùng Trợ lý AI." : "Dùng email đã đăng ký S.H.I.E.L.D."}
         </p>
       </header>
       <form onSubmit={handleSubmit} className="space-y-4">

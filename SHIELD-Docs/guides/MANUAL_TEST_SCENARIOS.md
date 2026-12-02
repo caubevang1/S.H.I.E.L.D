@@ -1,6 +1,6 @@
-# Hướng dẫn Tự kiểm thử & Trình diễn Thủ công — TrustPay
+# Hướng dẫn Tự kiểm thử & Trình diễn Thủ công — S.H.I.E.L.D
 
-Tài liệu này tập hợp các kịch bản kiểm thử và trình diễn tính năng dành cho người điều hành tự thực hiện trực tiếp trên ứng dụng TrustPay với ví mô phỏng.
+Tài liệu này tập hợp các kịch bản kiểm thử và trình diễn tính năng dành cho người điều hành tự thực hiện trực tiếp trên ứng dụng S.H.I.E.L.D với ví mô phỏng.
 
 ---
 
@@ -8,23 +8,23 @@ Tài liệu này tập hợp các kịch bản kiểm thử và trình diễn t�
 
 1. Mở ứng dụng (local `http://localhost:3000` hoặc URL HTTPS đã triển khai).
 2. Đăng ký **Tài khoản A** tại `/register`:
-   - Nhập tên hiển thị (ví dụ `Nguyễn Minh An`), Email (ví dụ `an@trustpay.vn`), Mật khẩu (`≥ 8` ký tự), và tự đặt **Mã PIN thanh toán 6 số** (ví dụ `135790`).
+   - Nhập tên hiển thị (ví dụ `Nguyễn Minh An`), Email (ví dụ `an@shield.vn`), Mật khẩu (`≥ 8` ký tự), và tự đặt **Mã PIN thanh toán 6 số** (ví dụ `135790`).
    - Sau khi đăng ký, tài khoản tự động có ví khởi tạo **5.000.000 đ**, hóa đơn điện kỳ hiện tại (`320.000 đ` chưa trả) & kỳ trước (`295.000 đ` đã trả), và danh bạ mẫu (`Mẹ`, `An`, `Bình`, hai người trùng tên `Minh`).
-3. *(Tùy chọn cho kịch bản P2P & chống truy cập chéo)*: Mở một cửa sổ trình duyệt ẩn danh (Incognito) và đăng ký **Tài khoản B** (ví dụ `binh@trustpay.vn`, PIN `246810`).
+3. *(Tùy chọn cho kịch bản P2P & chống truy cập chéo)*: Mở một cửa sổ trình duyệt ẩn danh (Incognito) và đăng ký **Tài khoản B** (ví dụ `binh@shield.vn`, PIN `246810`).
 
 ---
 
-## 2. Kịch bản 1 — Tài khoản bền vững, Nạp ví và chuyển tiền giữa hai tài khoản TrustPay (A → B)
+## 2. Kịch bản 1 — Tài khoản bền vững, Nạp ví và chuyển tiền giữa hai tài khoản S.H.I.E.L.D (A → B)
 
-1. Ở **Tài khoản A**, vào **Cài đặt → Danh bạ** → bấm **Thêm người nhận** → nhập Email của **Tài khoản B** (`binh@trustpay.vn`) và tên gợi nhớ (ví dụ `Bình P2P`).
-   - Hệ thống nhận diện đây là tài khoản TrustPay đã đăng ký (`Đã liên kết ví TrustPay`).
+1. Ở **Tài khoản A**, vào **Cài đặt → Danh bạ** → bấm **Thêm người nhận** → nhập Email của **Tài khoản B** (`binh@shield.vn`) và tên gợi nhớ (ví dụ `Bình P2P`).
+   - Hệ thống nhận diện đây là tài khoản S.H.I.E.L.D đã đăng ký (`Đã liên kết ví S.H.I.E.L.D`).
 2. Vào **Trợ lý AI**, nhập hoặc nói:
    - `"Chuyển cho Bình P2P 500 nghìn tiền ăn trưa"`
 3. Kiểm tra **Thẻ Xác nhận Giao dịch** (đúng người nhận, số tiền `500.000 đ`, phí `0 đ`) → bấm **Xác nhận** → nhập **PIN của Tài khoản A** (`135790`).
 4. **Kết quả kỳ vọng:**
    - Ví Tài khoản A giảm `500.000 đ` (còn `4.500.000 đ`), xuất biên lai hoàn tất.
    - Chuyển sang cửa sổ **Tài khoản B**, tải lại **Trang chủ** hoặc **Giao dịch**: ví Tài khoản B tăng ngay `+500.000 đ` (lên `5.500.000 đ`) và hiển thị giao dịch **Tiền vào (+500.000 đ)** từ Tài khoản A.
-5. Đăng xuất **Tài khoản A**, rồi đăng nhập lại bằng `an@trustpay.vn`: số dư (`4.500.000 đ`), danh bạ vừa thêm và toàn bộ lịch sử giao dịch vẫn còn nguyên vẹn.
+5. Đăng xuất **Tài khoản A**, rồi đăng nhập lại bằng `an@shield.vn`: số dư (`4.500.000 đ`), danh bạ vừa thêm và toàn bộ lịch sử giao dịch vẫn còn nguyên vẹn.
 6. Vào **Trang chủ** → bấm **Nạp tiền mô phỏng** (ví dụ `+1.000.000 đ`) → số dư tăng ngay lập tức và được ghi nhận.
 
 ---

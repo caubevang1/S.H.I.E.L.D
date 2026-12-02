@@ -6,7 +6,7 @@ import time
 
 import httpx
 
-from app.core.errors import TrustPayError
+from app.core.errors import ShieldError
 from app.modules.speech.ssml import VIETNAMESE_VOICE
 
 _REGION_RE = re.compile(r"^[a-z0-9]{2,32}$")
@@ -48,7 +48,7 @@ class AzureTTSAdapter:
             "Ocp-Apim-Subscription-Key": self._api_key,
             "Content-Type": "application/ssml+xml",
             "X-Microsoft-OutputFormat": _AZURE_MP3_FORMAT,
-            "User-Agent": "TrustPay-Backend",
+            "User-Agent": "SHIELD-Backend",
         }
         payload_bytes = ssml_payload.encode("utf-8")
 
@@ -78,20 +78,20 @@ class AzureTTSAdapter:
                 else:
                     resp = await _call(timeout_seconds)
         except (TimeoutError, httpx.TimeoutException):
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_TIMEOUT",
                 message="Tổng hợp giọng đọc quá thời gian chờ. Bạn hãy xem nội dung văn bản.",
             ) from None
         except httpx.HTTPError:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Dịch vụ giọng đọc tổng hợp tạm thời không khả dụng.",
             ) from None
 
         if resp.status_code != 200:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Dịch vụ giọng đọc tổng hợp tạm thời không khả dụng.",
@@ -99,13 +99,13 @@ class AzureTTSAdapter:
 
         mime = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().casefold()
         if mime != "audio/mpeg":
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Định dạng âm thanh trả về từ dịch vụ giọng đọc không hợp lệ.",
             )
         if not resp.content or len(resp.content) > _MAX_MP3_BYTES:
-            raise TrustPayError(
+            raise ShieldError(
                 status_code=503,
                 code="PROVIDER_UNAVAILABLE",
                 message="Dung lượng âm thanh trả về vượt quá giới hạn cho phép.",

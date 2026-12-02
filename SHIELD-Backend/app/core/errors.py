@@ -8,7 +8,7 @@ class SafeErrorDetail:
 
 
 @dataclass(slots=True)
-class TrustPayError(Exception):
+class ShieldError(Exception):
     """Application error mapped deterministically to API Contracts §4."""
 
     status_code: int
