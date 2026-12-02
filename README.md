@@ -1,12 +1,12 @@
 # S.H.I.E.L.D & AgentShield
 
-> **S.H.I.E.L.D — Secure Human-In-the-loop Execution Layer for Digital payments.** Tên dự án trước 02/12/2026 là TrustPay.
+> **S.H.I.E.L.D — Secure Human-In-the-loop Execution Layer for Digital payments.**
 
 S.H.I.E.L.D là ví mô phỏng có trợ lý tài chính bằng tiếng Việt. Người dùng đăng ký bằng email, tự đặt mã PIN rồi dùng chữ hoặc giọng nói để chuyển tiền, thanh toán hóa đơn và lập kế hoạch chi tiêu. Số dư, danh bạ và lịch sử được lưu theo tài khoản. Giao dịch giữa hai tài khoản S.H.I.E.L.D cập nhật cả hai ví mô phỏng.
 
 - Ứng dụng mở tại `/` và yêu cầu đăng nhập. Các thao tác nằm trong Trang chủ, Trợ lý AI, Giao dịch và Cài đặt.
 - Tiền, hóa đơn và dịch vụ là dữ liệu mô phỏng. Phạm vi triển khai của repo là ví sandbox độc lập với MoMo và ngân hàng.
-- Kịch bản tự trình diễn nằm trong [hướng dẫn kiểm thử thủ công](SHIELD-Docs/guides/MANUAL_TEST_SCENARIOS.md). Báo cáo kỹ thuật mở trực tiếp tại `/reports/arena` và `/reports/evaluation`.
+- Báo cáo kỹ thuật mở trực tiếp tại `/reports/arena` và `/reports/evaluation`.
 
 ## Chạy cục bộ
 
