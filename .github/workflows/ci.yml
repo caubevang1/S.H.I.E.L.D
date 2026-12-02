@@ -186,6 +186,7 @@ jobs:
           FE_PID=$!
           cleanup() {
             kill "${BE_PID}" "${FE_PID}" 2>/dev/null || true
+            pkill -f "uvicorn app.main:app" 2>/dev/null || true
           }
           trap cleanup EXIT
           for _ in $(seq 1 30); do
@@ -198,8 +199,21 @@ jobs:
           (cd SHIELD-Frontend && pnpm exec playwright test e2e/account-wallet.spec.ts e2e/mobile-layout.spec.ts e2e/m2-protected-transfer.spec.ts e2e/m3-agentshield-hardening.spec.ts e2e/m4-voice-and-variants.spec.ts e2e/r1-review1-regressions.spec.ts e2e/autopay-tiered-autonomy.spec.ts --reporter=list)
 
           # 2. Restart backend with default STEWARD_3M2 profile and run Upgrade E2E suite
+          # Killing the subshell/uv wrapper alone can leave uvicorn bound to :8000, and the
+          # readiness loop would then hit the stale STANDARD_10M backend. Stop it for real.
           kill "${BE_PID}" 2>/dev/null || true
           wait "${BE_PID}" 2>/dev/null || true
+          pkill -f "uvicorn app.main:app" 2>/dev/null || true
+          for _ in $(seq 1 30); do
+            if ! curl -s -o /dev/null http://127.0.0.1:8000/healthz; then
+              break
+            fi
+            sleep 1
+          done
+          if curl -s -o /dev/null http://127.0.0.1:8000/healthz; then
+            echo "Previous backend still listening on :8000" >&2
+            exit 1
+          fi
           (cd SHIELD-Backend && SHIELD_SEED_PROFILE=STEWARD_3M2 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 >/tmp/be-e2e-3m2.log 2>&1) &
           BE_PID=$!
           for _ in $(seq 1 30); do
@@ -208,6 +222,7 @@ jobs:
             fi
             sleep 1
           done
+          curl -fsS http://127.0.0.1:8000/readyz || { cat /tmp/be-e2e-3m2.log >&2; exit 1; }
           (cd SHIELD-Frontend && pnpm exec playwright test e2e/up-steward-upgrade.spec.ts --reporter=list)
 
   isolation-check:
