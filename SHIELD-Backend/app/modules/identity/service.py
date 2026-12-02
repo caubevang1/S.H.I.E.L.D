@@ -4,9 +4,10 @@ import asyncio
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
@@ -31,6 +32,13 @@ from app.modules.wallet.models import Wallet
 _EMAIL_RE = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,63}$")
 _PIN_RE = re.compile(r"^[0-9]{6}$")
 _PERMANENT_ANCHOR_EXPIRY = datetime(2099, 12, 31, 0, 0, 0, tzinfo=UTC)
+
+# Shared sandbox account for contest judges (Doc 07 "Tài khoản dùng thử"). Public by design:
+# simulated money only, and its password/PIN cannot be changed (TRIAL_ACCOUNT_LOCKED).
+TRIAL_ACCOUNT_EMAIL = "user@gmail.com"
+TRIAL_ACCOUNT_PASSWORD = "12345678"  # noqa: S105 - published demo credential
+TRIAL_ACCOUNT_PIN = "123456"
+TRIAL_ACCOUNT_DISPLAY_NAME = "Người dùng thử"
 
 
 def format_utc_datetime(dt: datetime) -> str:
@@ -161,6 +169,107 @@ async def authenticate_cookie(
     return AuthenticatedSession(session_id=session_id, subject_id=subject_id)
 
 
+async def _insert_account_records(
+    db: AsyncSession,
+    *,
+    now: datetime,
+    user_id: UUID,
+    account_scope_id: UUID,
+    anchor_digest: bytes,
+    email: str,
+    display_name: str,
+    password_hash: str,
+    pin_hash: str,
+) -> None:
+    """Account anchor + user + seeded wallet, inside the caller's transaction."""
+    db.add(
+        DemoSession(
+            id=account_scope_id,
+            subject_id=user_id,
+            token_digest=anchor_digest,
+            demo_pin_hash=pin_hash,
+            status="ACTIVE",
+            created_at=now,
+            expires_at=_PERMANENT_ANCHOR_EXPIRY,
+            revoked_at=None,
+        )
+    )
+    await db.flush()
+
+    db.add(
+        User(
+            id=user_id,
+            email=email,
+            display_name=display_name,
+            password_hash=password_hash,
+            pin_hash=pin_hash,
+            account_scope_id=account_scope_id,
+            status="ACTIVE",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await db.flush()
+
+    await seed_demo_session(
+        db,
+        session_id=account_scope_id,
+        now=now,
+        seed_profile="PRODUCTION_5M",
+    )
+
+
+async def ensure_trial_account(db: AsyncSession) -> bool:
+    """Create the shared judge trial account once; return True only if it was created now.
+
+    Goes through the same records as registration (wallet, contacts, bills). No auth
+    session is issued: judges log in normally. A concurrent creator wins via the unique
+    email constraint and this call then reports False.
+    """
+    existing = (
+        await db.execute(select(User.id).where(User.email == TRIAL_ACCOUNT_EMAIL))
+    ).scalar_one_or_none()
+    await db.rollback()
+    if existing is not None:
+        return False
+
+    password_hash, pin_hash = await asyncio.gather(
+        asyncio.to_thread(hash_secret, TRIAL_ACCOUNT_PASSWORD),
+        asyncio.to_thread(hash_secret, TRIAL_ACCOUNT_PIN),
+    )
+    _, anchor_digest = generate_session_token()
+    try:
+        async with db.begin():
+            dup = (
+                await db.execute(select(User.id).where(User.email == TRIAL_ACCOUNT_EMAIL))
+            ).scalar_one_or_none()
+            if dup is not None:
+                return False
+            await _insert_account_records(
+                db,
+                now=await clock.db_clock(db),
+                user_id=uuid4(),
+                account_scope_id=uuid4(),
+                anchor_digest=anchor_digest,
+                email=TRIAL_ACCOUNT_EMAIL,
+                display_name=TRIAL_ACCOUNT_DISPLAY_NAME,
+                password_hash=password_hash,
+                pin_hash=pin_hash,
+            )
+    except IntegrityError:
+        return False
+    return True
+
+
+def _reject_trial_account_change(current_session: AuthenticatedSession, what: str) -> None:
+    if (current_session.email or "").strip().lower() == TRIAL_ACCOUNT_EMAIL:
+        raise ShieldError(
+            status_code=403,
+            code="TRIAL_ACCOUNT_LOCKED",
+            message=f"Tài khoản dùng thử dùng chung nên không đổi được {what}.",
+        )
+
+
 async def register_user(
     db: AsyncSession,
     *,
@@ -215,40 +324,16 @@ async def register_user(
         now = await clock.db_clock(db)
         auth_expires_at = now + timedelta(seconds=settings.auth_session_ttl_seconds)
 
-        db.add(
-            DemoSession(
-                id=account_scope_id,
-                subject_id=user_id,
-                token_digest=anchor_digest,
-                demo_pin_hash=pin_hash,
-                status="ACTIVE",
-                created_at=now,
-                expires_at=_PERMANENT_ANCHOR_EXPIRY,
-                revoked_at=None,
-            )
-        )
-        await db.flush()
-
-        db.add(
-            User(
-                id=user_id,
-                email=clean_email,
-                display_name=clean_name,
-                password_hash=password_hash,
-                pin_hash=pin_hash,
-                account_scope_id=account_scope_id,
-                status="ACTIVE",
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        await db.flush()
-
-        await seed_demo_session(
+        await _insert_account_records(
             db,
-            session_id=account_scope_id,
             now=now,
-            seed_profile="PRODUCTION_5M",
+            user_id=user_id,
+            account_scope_id=account_scope_id,
+            anchor_digest=anchor_digest,
+            email=clean_email,
+            display_name=clean_name,
+            password_hash=password_hash,
+            pin_hash=pin_hash,
         )
 
         db.add(
@@ -461,6 +546,7 @@ async def change_user_pin(
             code="POLICY_DENIED",
             message="Cần đăng nhập tài khoản để đổi mã PIN.",
         )
+    _reject_trial_account_change(current_session, "mã PIN")
     validate_pin(current_pin, field="currentPin")
     validate_pin(new_pin, field="newPin")
 
@@ -541,6 +627,7 @@ async def change_user_password(
             code="POLICY_DENIED",
             message="Cần đăng nhập tài khoản để đổi mật khẩu.",
         )
+    _reject_trial_account_change(current_session, "mật khẩu")
     validate_password(new_password, field="newPassword")
     current_hash = (
         await db.execute(select(User.password_hash).where(User.id == current_session.user_id))

@@ -7,6 +7,7 @@ S.H.I.E.L.D là ví mô phỏng có trợ lý tài chính bằng tiếng Việt.
 - Ứng dụng mở tại `/` và yêu cầu đăng nhập. Các thao tác nằm trong Trang chủ, Trợ lý AI, Giao dịch và Cài đặt.
 - Tiền, hóa đơn và dịch vụ là dữ liệu mô phỏng. Phạm vi triển khai của repo là ví sandbox độc lập với MoMo và ngân hàng.
 - Báo cáo kỹ thuật mở trực tiếp tại `/reports/arena` và `/reports/evaluation`.
+- Tài khoản dùng thử trên bản demo: email `user@gmail.com`, mật khẩu `12345678`, mã PIN thanh toán `123456`. Tài khoản này dùng chung nên không đổi được mật khẩu và PIN.
 
 ## Chạy cục bộ
 

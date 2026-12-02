@@ -8,13 +8,7 @@ import { ContactSettings } from "@/features/account/contact-settings";
 import { setPreference, usePreference } from "@/features/account/preferences";
 import { useCurrentUser } from "@/features/account/session";
 import { SignOut } from "@/features/account/sign-out";
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "TP";
-  if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase("vi-VN");
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toLocaleUpperCase("vi-VN");
-}
+import { getInitial } from "@/lib/user-name";
 
 export default function SettingsPage() {
   const largeText = usePreference("largeText");
@@ -22,14 +16,12 @@ export default function SettingsPage() {
   const { data: user } = useCurrentUser();
   return (
     <div className="max-w-3xl space-y-6">
-      <h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">Cài đặt</h1>
-
       <section className="space-y-3" aria-labelledby="settings-account">
         <h2 id="settings-account" className="text-[18px] font-semibold">Tài khoản và bảo mật</h2>
         <div className="divide-y divide-border/80 rounded-[24px] bg-card px-4 ring-1 ring-border/90 sm:px-5">
           <div className="flex min-w-0 items-center gap-3 py-4">
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-              {getInitials(user?.displayName ?? "S.H.I.E.L.D")}
+              {getInitial(user?.displayName)}
             </span>
             <div className="min-w-0">
               <p className="break-words text-sm font-semibold">{user?.displayName}</p>

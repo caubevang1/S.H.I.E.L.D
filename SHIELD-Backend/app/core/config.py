@@ -128,6 +128,8 @@ class Settings(BaseSettings):
     expected_alembic_revision: str = Field(default="0006_standing_mandates")
     public_confirm_enabled: bool = Field(default=True)
     seed_profile: Literal["STEWARD_3M2", "STANDARD_10M"] = Field(default="STEWARD_3M2")
+    # Create the shared judge account (user@gmail.com) at startup; on in compose.demo.yml.
+    trial_account_enabled: bool = Field(default=False)
     provider_mode: str = Field(default="mock")
     # LLM + STT vendor in live mode (SOW decision 10, 02/12/2026). TTS stays on Azure.
     ai_provider: Literal["openai", "gemini"] = Field(

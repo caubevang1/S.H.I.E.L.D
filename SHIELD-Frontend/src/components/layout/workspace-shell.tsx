@@ -11,6 +11,7 @@ import { useCurrentUser } from "@/features/account/session";
 import { AssistantEntryProvider } from "@/features/assistant/assistant-entry";
 import { setGlobalAuthRequiredHandler, shieldClient } from "@/lib/api/client";
 import { formatVnd } from "@/lib/format";
+import { getGivenName, getInitial } from "@/lib/user-name";
 import { cn } from "@/lib/utils";
 
 const PRIMARY_NAV_ITEMS = [
@@ -24,20 +25,19 @@ const DESKTOP_NAV_ITEMS = [
   { href: "/settings", label: "Cài đặt", icon: Settings },
 ] as const;
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "TP";
-  if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase("vi-VN");
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toLocaleUpperCase("vi-VN");
-}
-
 function isRouteActive(pathname: string, href: string): boolean {
   return pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
 }
 
+function getRouteTitle(pathname: string): string {
+  if (pathname.startsWith("/transactions/")) return "Chi tiết giao dịch";
+  if (isRouteActive(pathname, "/settings/security")) return "Nhật ký an toàn";
+  return DESKTOP_NAV_ITEMS.find(({ href }) => isRouteActive(pathname, href))?.label ?? "S.H.I.E.L.D";
+}
+
 function MobileNavigation({ pathname, displayName }: { pathname: string; displayName: string }) {
   const settingsActive = isRouteActive(pathname, "/settings");
-  const initials = getInitials(displayName);
+  const initials = getInitial(displayName);
 
   return (
     <nav
@@ -163,10 +163,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <Link href="/" aria-label="S.H.I.E.L.D" className="mx-1.5 w-fit rounded-xl"><Brand /></Link>
         <DesktopNavigation pathname={pathname} />
         <div className="mt-auto flex min-w-0 items-center gap-3 border-t border-sidebar-border px-1.5 pt-4">
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-            {getInitials(user.displayName)}
+          <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+            {getInitial(user.displayName)}
           </span>
-          <p className="truncate text-sm font-semibold text-foreground" title={user.displayName}>{user.displayName}</p>
+          <p className="truncate text-sm font-semibold text-foreground" title={user.displayName}>{getGivenName(user.displayName)}</p>
         </div>
       </aside>
       <div className="min-w-0">
@@ -177,8 +177,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           )}
         >
           <div className="mx-auto flex min-h-14 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-7 md:min-h-16 lg:px-9">
-            <Link href="/" aria-label="S.H.I.E.L.D" className="rounded-xl md:hidden"><Brand /></Link>
-            <span className="hidden text-sm font-medium text-muted-foreground md:block">Ví mô phỏng</span>
+            <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight text-foreground">{getRouteTitle(pathname)}</h1>
             {!isHome && (
               <div
                 className="flex min-w-0 items-center gap-2 rounded-full bg-secondary px-3.5 py-1.5 text-secondary-foreground ring-1 ring-border/70"
@@ -198,6 +197,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             isHome ? "pt-[max(0.75rem,env(safe-area-inset-top))]" : "pt-5",
           )}
         >
+          {/* The top bar (and its h1) is hidden on the mobile home screen. */}
+          {isHome && <h1 className="sr-only md:hidden">Trang chủ</h1>}
           <AssistantEntryProvider key={user.userId}>{children}</AssistantEntryProvider>
         </main>
       </div>

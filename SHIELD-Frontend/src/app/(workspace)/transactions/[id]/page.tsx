@@ -21,7 +21,6 @@ export default function TransactionDetailPage() {
       <Link href="/transactions" className="inline-flex min-h-11 items-center gap-1 rounded-lg text-sm font-semibold text-accent hover:underline">
         <ChevronLeft className="size-4" aria-hidden="true" /> Giao dịch
       </Link>
-      <h1 className="text-2xl font-bold tracking-tight">Chi tiết giao dịch</h1>
       {txQuery.isLoading ? (
         <p className="text-sm text-muted-foreground">Đang tải biên nhận...</p>
       ) : txQuery.data ? (

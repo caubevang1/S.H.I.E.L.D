@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronUp, Loader2, Mic, MicOff, Send, X } from "lucide-react";
+import { ArrowUp, ChevronUp, Loader2, Mic, MicOff, X } from "lucide-react";
 import { useLayoutEffect, useRef, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { AssistantVoice, VoiceUiState } from "@/features/assistant/use-assistant-voice";
 import { cn } from "@/lib/utils";
+
+export const CHAT_INPUT_ID = "assistant-chat-input";
 
 const VOICE_STATUS_LABELS: Partial<Record<VoiceUiState, string>> = {
   REQUESTING_PERMISSION: "Đang xin quyền micro…",
@@ -56,9 +57,9 @@ export function ChatComposer({
   const canCancelVoice = recording || processing || voiceState === "TRANSCRIPT_REVIEW";
 
   return (
-    <div className="assistant-dock fixed inset-x-0 z-20 border-y border-border/80 bg-card/95 px-4 py-2.5 backdrop-blur-sm md:static md:border-b-0 md:bg-card md:px-5 md:py-3">
-      <div className="mx-auto max-w-xl space-y-2 md:max-w-none">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs font-medium text-muted-foreground">
+    <div className="assistant-dock fixed inset-x-0 z-20 px-4 pt-2 pb-2.5 md:sticky md:bottom-0 md:px-0 md:pt-6 md:pb-4">
+      <div className="mx-auto max-w-3xl space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 px-2 text-xs font-medium text-muted-foreground [&:has(>p:empty):not(:has(button))]:hidden">
           <p data-testid="voice-live-status" aria-live="polite" className="empty:hidden">
             {VOICE_STATUS_LABELS[voiceState]}
           </p>
@@ -74,18 +75,24 @@ export function ChatComposer({
             {voiceError ?? "Đã hết lượt ghi âm. Bạn có thể tiếp tục bằng chữ."}
           </p>
         ) : null}
+        {reviewTarget && (
+          <a href={`#${reviewTarget}`} className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-secondary px-4 text-sm font-semibold text-foreground ring-1 ring-border/80">
+            Xem lại giao dịch <ChevronUp className="ml-auto size-4" aria-hidden="true" />
+          </a>
+        )}
 
-        <form onSubmit={onSubmit} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+        <form onSubmit={onSubmit}
+          className="flex items-center gap-1.5 rounded-[28px] border border-border bg-card p-1.5 shadow-sm transition-shadow focus-within:border-input focus-within:shadow-md">
           {recording ? (
             <Button key="voice-stop" type="button" aria-label="Dừng ghi âm" variant="destructive"
-              data-testid="voice-stop-btn" className={cn("h-11 min-w-11 rounded-2xl px-2", seniorMode && "h-12 min-w-12")}
+              data-testid="voice-stop-btn" className={cn("h-10 min-w-10 shrink-0 rounded-full px-2.5", seniorMode && "h-12 min-w-12")}
               onClick={voice.stopFromButton}>
               <MicOff aria-hidden="true" /><span className="text-xs">{voice.recordSeconds}s</span>
             </Button>
           ) : (
-            <Button key="voice-record" type="button" aria-label="Ghi âm bằng micro" variant="outline"
+            <Button key="voice-record" type="button" aria-label="Ghi âm bằng micro" variant="ghost"
               aria-describedby="voice-disclosure" data-testid="voice-record-btn"
-              className={cn("size-11 touch-none rounded-2xl border-border px-0 text-foreground", seniorMode && "size-12")}
+              className={cn("size-10 shrink-0 touch-none rounded-full px-0 text-muted-foreground hover:text-foreground", seniorMode && "size-12")}
               disabled={sttQuotaExhausted || processing || pending}
               onPointerDown={(event) => {
                 if (event.isPrimary && event.button === 0) voice.startPress();
@@ -94,22 +101,20 @@ export function ChatComposer({
               {processing ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Mic aria-hidden="true" />}
             </Button>
           )}
-          <Input data-testid="chat-input" value={text}
+          <input id={CHAT_INPUT_ID} data-testid="chat-input" value={text}
             onChange={(event) => onTextChange(event.target.value)}
-            aria-label="Yêu cầu của bạn" placeholder="Nhập yêu cầu…" enterKeyHint="send" readOnly={pending}
-            className={cn("min-w-0 bg-muted/50 dark:bg-background", seniorMode && "h-12")} maxLength={2000} />
+            aria-label="Yêu cầu của bạn" placeholder="Hỏi S.H.I.E.L.D…" enterKeyHint="send" readOnly={pending}
+            autoComplete="off" maxLength={2000}
+            className={cn(
+              "h-10 min-w-0 flex-1 bg-transparent px-1 text-base text-foreground outline-none placeholder:text-muted-foreground",
+              seniorMode && "h-12 text-lg",
+            )} />
           <Button type="submit" data-testid="chat-send-btn" aria-label="Gửi yêu cầu"
-            className={cn("h-11 px-3.5", seniorMode && "h-12 min-w-12 px-4")} disabled={!text.trim() || pending}>
-            {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send aria-hidden="true" />}
-            <span className="sr-only sm:not-sr-only">Gửi</span>
+            className={cn("size-10 shrink-0 rounded-full px-0", seniorMode && "size-12")} disabled={!text.trim() || pending}>
+            {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ArrowUp className="size-5" aria-hidden="true" />}
           </Button>
         </form>
-        {reviewTarget && (
-          <a href={`#${reviewTarget}`} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-secondary px-3 text-sm font-semibold text-foreground ring-1 ring-border/80">
-            Xem lại giao dịch <ChevronUp className="ml-auto size-4" aria-hidden="true" />
-          </a>
-        )}
-        <p id="voice-disclosure" className="text-[11px] leading-relaxed text-muted-foreground">
+        <p id="voice-disclosure" className="px-2 text-center text-[11px] leading-relaxed text-muted-foreground">
           Ghi âm để nhận dạng lời nói. Phản hồi có thể được đọc bằng giọng tổng hợp. Chỉ nhập PIN khi xác nhận.
         </p>
       </div>

@@ -59,7 +59,8 @@
             "CONFIRMATION_OUTCOME_UNAVAILABLE",
             "PROVIDER_UNAVAILABLE",
             "PROVIDER_TIMEOUT",
-            "AGENT_OUTPUT_INVALID"
+            "AGENT_OUTPUT_INVALID",
+            "TRIAL_ACCOUNT_LOCKED"
           ]
         },
         "message": { "type": "string", "minLength": 1 },

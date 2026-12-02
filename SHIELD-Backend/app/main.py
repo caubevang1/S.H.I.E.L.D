@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -18,10 +19,13 @@ from app.modules.agent.providers.gemini import GeminiAsyncAdapter
 from app.modules.agent.providers.mock import MockLLMAdapter
 from app.modules.agent.providers.openai import OpenAIAsyncAdapter
 from app.modules.identity.security import SlidingWindowRateLimiter
+from app.modules.identity.service import ensure_trial_account
 from app.modules.speech.providers.azure_tts import AzureTTSAdapter
 from app.modules.speech.providers.gemini_stt import GeminiSTTAdapter
 from app.modules.speech.providers.mock import MockSTTAdapter, MockTTSAdapter
 from app.modules.speech.providers.openai_stt import OpenAISTTAdapter
+
+logger = logging.getLogger("shield.startup")
 
 
 def create_app(
@@ -109,6 +113,14 @@ def create_app(
                 app.state.stt_adapter = MockSTTAdapter()
             if getattr(app.state, "tts_adapter", None) is None:
                 app.state.tts_adapter = MockTTSAdapter()
+
+        if resolved_settings.trial_account_enabled:
+            try:
+                async with app.state.session_factory() as db:
+                    if await ensure_trial_account(db):
+                        logger.info("trial_account_created")
+            except Exception as exc:  # noqa: BLE001 - never block startup on the demo seed
+                logger.warning("trial_account_seed_failed error_type=%s", type(exc).__name__)
 
         try:
             yield

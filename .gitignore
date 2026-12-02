@@ -1,6 +1,8 @@
 .claudian
 .obsidian
 .qoderian
+/README.local.md
+/KIEM-THU-THU-CONG.md
 .env
 .env.local
 .venv/

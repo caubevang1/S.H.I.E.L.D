@@ -91,7 +91,7 @@ jobs:
               low = p.lower()
               for banned in ("arena", "shield", "reconcil", "admin", "debug", "override", "docs"):
                   assert banned not in low, f"Forbidden route in candidate image: {p}"
-          print("OK: backend image route inventory verified (29 routes, 0 forbidden)")
+          print("OK: backend image route inventory verified (32 routes, 0 forbidden)")
           '
 
       - name: Build frontend candidate image locally for VT-13 verification

@@ -1432,6 +1432,7 @@ components:
         - EMAIL_ALREADY_EXISTS
         - INVALID_CREDENTIALS
         - RECIPIENT_USER_NOT_FOUND
+        - TRIAL_ACCOUNT_LOCKED
 
     ResponseMeta:
       type: object

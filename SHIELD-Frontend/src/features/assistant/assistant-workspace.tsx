@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   RefreshCw,
-  Sparkles,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -27,7 +26,7 @@ import {
   MandateExecutionBadge,
 } from "@/features/autopay/autopay-cards";
 import { useAssistantEntry } from "@/features/assistant/assistant-entry";
-import { AssistantDockSpace, ChatComposer } from "@/features/assistant/chat-composer";
+import { AssistantDockSpace, CHAT_INPUT_ID, ChatComposer } from "@/features/assistant/chat-composer";
 import { ConversationThread, type ChatMessage } from "@/features/assistant/conversation-thread";
 import { useAssistantVoice } from "@/features/assistant/use-assistant-voice";
 import { usePreference } from "@/features/account/preferences";
@@ -868,15 +867,8 @@ export function AssistantWorkspace() {
   }
 
   return (
-    <div className={cn("assistant-workspace mx-auto max-w-3xl space-y-4", seniorMode && "text-[18px] leading-relaxed")}>
-      <header className="flex items-center gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-secondary text-foreground ring-1 ring-border/70">
-          <Sparkles className="size-5" aria-hidden="true" />
-        </span>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">Trợ lý AI</h1>
-      </header>
-
-      <div className="min-w-0 md:overflow-hidden md:rounded-[24px] md:bg-card md:ring-1 md:ring-border/90">
+    <div className={cn("assistant-workspace mx-auto max-w-3xl", seniorMode && "text-[18px] leading-relaxed")}>
+      <div className="min-w-0">
         <ConversationThread
           messages={messages}
           pendingText={pendingTurnText}
@@ -894,6 +886,11 @@ export function AssistantWorkspace() {
           }}
           onPlay={(responseId) => void handlePlayTts(responseId)}
           onInspect={openShieldDetails}
+          onPickStarter={(text) => {
+            bumpVoiceRevisionAndAbort();
+            setComposerText(text);
+            document.getElementById(CHAT_INPUT_ID)?.focus();
+          }}
           renderResults={renderTurnResults}
         />
         <AssistantDockSpace reviewTarget={reviewTarget}>

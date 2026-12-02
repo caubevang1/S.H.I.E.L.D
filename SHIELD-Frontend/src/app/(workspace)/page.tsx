@@ -187,9 +187,9 @@ export default function HomePage() {
             <Sparkles className="size-[18px]" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 id="home-request" className="text-sm font-semibold tracking-tight text-foreground">
+            <h2 id="home-request" className="text-sm font-semibold tracking-tight text-foreground">
               Trợ lý tài chính AI
-            </h1>
+            </h2>
             {intent === "bill" && unpaid ? (
               <p className="text-xs text-muted-foreground">
                 Hóa đơn điện chưa trả <strong className="text-foreground">{formatVnd(unpaid.amountVnd)}</strong>

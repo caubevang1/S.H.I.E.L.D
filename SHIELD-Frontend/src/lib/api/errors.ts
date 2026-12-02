@@ -65,6 +65,7 @@ const REASON_MESSAGES_VI: Record<string, string> = {
   RESOURCE_NOT_FOUND: "Không tìm thấy tài nguyên trong phiên hiện tại.",
   UNTRUSTED_CONTEXT: "Phát hiện nội dung bên ngoài không đáng tin cậy. Yêu cầu bị từ chối an toàn.",
   POLICY_DENIED: "AgentShield từ chối yêu cầu theo chính sách bảo mật.",
+  TRIAL_ACCOUNT_LOCKED: "Tài khoản dùng thử dùng chung nên không đổi được mật khẩu hoặc mã PIN.",
 };
 
 export function mapReasonToVietnamese(code: string | null | undefined, fallback?: string): string {

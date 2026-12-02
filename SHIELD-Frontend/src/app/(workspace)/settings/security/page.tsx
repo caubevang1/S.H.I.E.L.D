@@ -65,7 +65,6 @@ export default function SecurityPage() {
       <Link href="/settings" className="inline-flex min-h-11 items-center gap-1 rounded-lg text-sm font-semibold text-accent hover:underline">
         <ChevronLeft className="size-4" aria-hidden="true" /> Cài đặt tài khoản
       </Link>
-      <h1 className="text-2xl font-bold tracking-tight">Nhật ký an toàn</h1>
       <AutopayMandateList />
       <Card>
       <CardHeader>
